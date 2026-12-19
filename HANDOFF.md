@@ -5,7 +5,7 @@
 ## 1. 当前版本、基线、启动/打包、数据目录
 
 - **当前版本**：`v1.2.0`（`package.json:3`；`CHANGELOG.md:7-10` 说明它是首个公开发布版，v1.0 / v1.1.0 是未公开发布的内部编号）。
-- **基线提交**：`6a7db85`。DSH 已用本机 Git 复核：`HEAD` = `origin/main` = 当前 GitHub `main`（`6a7db85`），撰写前工作区干净，仅新增本文件；标签 `v1.2.0` 实际指向父提交 `c664b71`（两者只差 README 排版），基线以 `6a7db85` 为准。
+- **源码基线提交**：`6a7db85`。DSH 已用本机 Git 复核：撰写时 `HEAD` = `origin/main` = 当前 GitHub `main`（`6a7db85`），工作区干净，仅新增本文件；标签 `v1.2.0` 实际指向父提交 `c664b71`（两者只差 README 排版）。之后新增的 `HANDOFF.md` 与日志约定都是**文档提交，不改源码**；开工作分支请从包含这些文档的当前 `main` 开，源码对照仍以 `6a7db85` 为准。
 - **启动**：需 Node.js 16+（建议 18/20 LTS，`README.md:108`）；`npm install` → `npm start`（`package.json:9`：`electron .`）。PowerShell 若报 `npm.ps1 禁止运行脚本`，用 `npm.cmd` 或 CMD（`README:119-122`）。
 - **打包**：`npm run build`（`package.json:10`：`set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder`），产物 `dist/`，仅 NSIS（`package.json:34-43`），白名单见 `package.json:18-33`（含 `小说库/使用教程.json`、`docs/**`、`node_modules/**/*`）。**本次交接不要运行打包**；打包后建议放纯英文路径（`README:239`）。
 - **数据目录**：`getWorkspaceRoot()` 在打包版取 `path.dirname(app.getPath('exe'))`，源码运行取 `process.cwd()`；数据为 `<root>/小说库`（`main.js:17-24`）。书 = 每本一个 `.json`；内部文件/目录：`小说库/_book_trash.json`（全库书籍回收站，`main.js:601-671`）、`小说库/备份/`（`main.js:438`）、`小说库/背景图片缓存/`（所有书共用的图片缓存，`main.js:313,457`）。全局偏好不在书内，而在**渲染进程 localStorage**（`novel-tool-*` 键，如 `renderer.js:1187-1202,3048`），换电脑拷 `小说库` 不会带走（与 `CHANGELOG:86` 一致）。
@@ -154,7 +154,7 @@
 - **版本说法**：`v1.0` / `v1.1.0` 是内部未发布编号；`v1.1.0` 的新增/修复已计入 `v1.2.0`（`CHANGELOG.md:8-10`），当前版本只有 `v1.2.0`。包名是 `novel-setting-manager`、`appId` 是 `com.novel.tool`、显示名是「小说设定管理器」（`package.json:2-3,13-14`）；旧目录名 `novel-tool` 只是历史路径，代码内 `novel-tool-*` 的 localStorage 键名是**有意保留**的兼容行为，不是遗漏。
 - **界面旧称「首页」**：v1.2.0 已统一改为「书库页 / 词条主页」（`CHANGELOG:47`）；旧文档/旧截图里的“首页”已过时。
 - **`README` 中的“问题汇总.txt 已被 .gitignore 排除”**：规则仍成立；该文件现已移到仓库外的 `D:\ysqjl\NSM\交互式更新日志`。
-- **基线 `6a7db85`**：已核实 `HEAD` = `origin/main` = GitHub `main`；`v1.2.0` 标签实际在 `c664b71`（仅差 README）。现有 `dist/` 是旧发布产物，不要当作本轮修改后的新构建交付。见第 9 节。
+- **基线 `6a7db85`**：已核实这是 v1.2.0 的源码基线；`v1.2.0` 标签实际在 `c664b71`（仅差 README）。当前 `main` 还包含之后的文档提交，但源码未变。现有 `dist/` 是旧发布产物，不要当作本轮修改后的新构建交付。见第 9 节。
 - **“完整离线 / 不联网”**：`main.js`/`preload.js` 定点检索未见网络调用，但 `renderer.js` 未通读、未做抓包验证，标「待核实」；打包/依赖安装阶段可能需要网络。
 - **旧数据兼容**（旧路径导入的图片、早期 `project.version` 字段）：`main.js:343-344` 注释提到允许绝对路径读图片是为兼容旧数据/外部图片，但完整旧版迁移逻辑与现网兼容性未验证，标「待核实」。
 - 其余仅见于旧对话、交互式测试日志或未在本次读取的 `README` 段落中的说法，均不视为已证实。
@@ -162,7 +162,7 @@
 ## 9. DSH 独立核验补记（2026-12-19）
 
 - **生成方式**：旧 Cline 任务因进程退出已无法继续，实际由 20:19 新开的 Cline 任务只读代码后生成这份文档；它没有旧对话记忆。DSH 复核了 Git 状态、部分代码引用和已完成文件，并补充本节。
-- **Git 基线已核实**：`HEAD` = `origin/main` = GitHub `main` = `6a7db85`；核验时工作区只有新增的 `HANDOFF.md`，没有已跟踪文件的改动。`v1.2.0` 标签实际指向 `c664b71`（`6a7db85` 的父提交，差异只有 README 排版；源码未变）。后续分支应基于 `6a7db85`，不要只凭标签名。
+- **Git 基线已核实**：交接撰写时的源码基线是 `6a7db85`（当时 `HEAD` = `origin/main` = GitHub `main`）；核验时工作区只有新增的 `HANDOFF.md`，没有已跟踪文件的改动。`v1.2.0` 标签实际指向 `c664b71`（`6a7db85` 的父提交，差异只有 README 排版；源码未变）。此后新增的文档提交只含 `HANDOFF.md` 等说明文件；开工作分支从当前 `main` 开，不要从旧标签开，也不要只凭标签名判断最新代码。
 - **发布包核对**：GitHub Release `v1.2.0` 的安装包 SHA-256 与本地 `dist/小说设定管理器 Setup 1.2.0.exe` 一致（`a9e4af4b…e2776`）；本地 `app.asar` 中没有 `问题汇总.txt`，源码仓库也从未跟踪过它。仓库 `小说库/` 只跟踪 `使用教程.json`。
 - **已补正**：`resetSnapshotStack` 的上限确实存在：`RESET_SNAPSHOT_MAX = 10`（`renderer.js:4217`、`4253`）。它是仅内存的快照栈，未见跨重启持久化；所以 README 的“最多保留最近 10 次”应理解为单次运行内。
 - **运行环境（补充）**：实际安装的 Electron 为 28.3.3（`node_modules/electron/package.json`）；本次复核用 Node v24.19.0 对 `main.js`、`preload.js`、`renderer.js` 做了 `node --check`，均通过语法检查，但没有启动应用、没有做功能验证。
