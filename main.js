@@ -580,20 +580,41 @@ ipcMain.handle('export-markdown', async (event, content, defaultName) => {
     return { success: false };
 });
 
-// 批量导出多本小说为 Markdown 到所选文件夹
-ipcMain.handle('export-all-markdown', async (event, files) => {
-    const result = await dialog.showOpenDialog(mainWindow, {
-        title: '选择导出文件夹',
-        properties: ['openDirectory', 'createDirectory']
-    });
-    if (!result.canceled && result.filePaths.length > 0) {
-        const dir = result.filePaths[0];
+// 批量导出多本小说为 Markdown 到所选文件夹。
+// 重名确认由 NSM 自己的弹窗完成：第一次调用只返回冲突清单，渲染进程选好策略后带 dir+conflictPolicy 再调用写入。
+ipcMain.handle('export-all-markdown', async (event, files, options) => {
+    const opts = options || {};
+    let dir = opts.dir;
+    if (!dir) {
+        const result = await dialog.showOpenDialog(mainWindow, {
+            title: '选择导出文件夹',
+            properties: ['openDirectory', 'createDirectory']
+        });
+        if (result.canceled || result.filePaths.length === 0) return { success: false };
+        dir = result.filePaths[0];
+    }
+    if (dir) {
+        const list = Array.isArray(files) ? files : [];
+        const targets = list.map(f => ({ f, out: path.join(dir, (f.fileName || '导出') + '.md') }));
+        const conflicts = targets.filter(t => fs.existsSync(t.out));
+        if (!opts.conflictPolicy && conflicts.length > 0) {
+            return {
+                success: false,
+                needsConflictChoice: true,
+                dir: dir,
+                total: targets.length,
+                conflicts: conflicts.map(t => path.basename(t.out))
+            };
+        }
+        const overwrite = opts.conflictPolicy !== 'skip';
         let count = 0;
-        (files || []).forEach(f => {
-            fs.writeFileSync(path.join(dir, (f.fileName || '导出') + '.md'), f.content, 'utf8');
+        let skipped = 0;
+        targets.forEach(t => {
+            if (!overwrite && fs.existsSync(t.out)) { skipped++; return; }
+            fs.writeFileSync(t.out, t.f.content, 'utf8');
             count++;
         });
-        return { success: true, count: count };
+        return { success: true, count: count, skipped: skipped };
     }
     return { success: false };
 });

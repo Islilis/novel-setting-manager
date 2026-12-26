@@ -1,177 +1,125 @@
-# HANDOFF · NSM（小说设定管理器）交接
+# HANDOFF · NSM（小说设定管理器）v1.3.0 交接
 
-> 撰写日期：2026-12-19（新 Cline 任务，旧开发对话不可读）。依据：仓库现状、`README.md`、`CHANGELOG.md`、`.gitignore`、`package.json`、`main.js`、`preload.js`，以及 `renderer.js` 的定点检索（**未通读**）；未启动应用、未打包、未读取/修改/上传`小说库`个人数据。撰写时本机 `git` 不在 PATH，Cline 未执行 git 命令；用户已把测试问答归档从 `app` 移到 `D:\ysqjl\NSM\交互式更新日志`。**DSH 的独立核验与补充见第 9 节。**
+> 撰写日期：2026-12-26（Asia/Shanghai）
+> 项目目录：`D:\ysqjl\NSM\app`（Git 仓库根目录；`小说库/使用教程.json` 是仓库内唯一书籍数据）
+> 主要工作日志：`D:\ysqjl\NSM\更新日志\2026-12-19_2106_后续更新与修复.md`
+> **安装器专项总结：`D:\ysqjl\NSM\更新日志\安装器问题总结_2026-12-26.md`（先读这份）**
+> 旧 v1.2.0 交接已归档：`D:\ysqjl\NSM\历代版本\HANDOFF-v1.2.0.md`（原 git 版本亦在 `aa06190`）。
 
-## 1. 当前版本、基线、启动/打包、数据目录
+## 0. 一句话现状
 
-- **当前版本**：`v1.2.0`（`package.json:3`；`CHANGELOG.md:7-10` 说明它是首个公开发布版，v1.0 / v1.1.0 是未公开发布的内部编号）。
-- **源码基线提交**：`6a7db85`。DSH 已用本机 Git 复核：撰写时 `HEAD` = `origin/main` = 当前 GitHub `main`（`6a7db85`），工作区干净，仅新增本文件；标签 `v1.2.0` 实际指向父提交 `c664b71`（两者只差 README 排版）。之后新增的 `HANDOFF.md` 与日志约定都是**文档提交，不改源码**；开工作分支请从包含这些文档的当前 `main` 开，源码对照仍以 `6a7db85` 为准。
-- **启动**：需 Node.js 16+（建议 18/20 LTS，`README.md:108`）；`npm install` → `npm start`（`package.json:9`：`electron .`）。PowerShell 若报 `npm.ps1 禁止运行脚本`，用 `npm.cmd` 或 CMD（`README:119-122`）。
-- **打包**：`npm run build`（`package.json:10`：`set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder`），产物 `dist/`，仅 NSIS（`package.json:34-43`），白名单见 `package.json:18-33`（含 `小说库/使用教程.json`、`docs/**`、`node_modules/**/*`）。**本次交接不要运行打包**；打包后建议放纯英文路径（`README:239`）。
-- **数据目录**：`getWorkspaceRoot()` 在打包版取 `path.dirname(app.getPath('exe'))`，源码运行取 `process.cwd()`；数据为 `<root>/小说库`（`main.js:17-24`）。书 = 每本一个 `.json`；内部文件/目录：`小说库/_book_trash.json`（全库书籍回收站，`main.js:601-671`）、`小说库/备份/`（`main.js:438`）、`小说库/背景图片缓存/`（所有书共用的图片缓存，`main.js:313,457`）。全局偏好不在书内，而在**渲染进程 localStorage**（`novel-tool-*` 键，如 `renderer.js:1187-1202,3048`），换电脑拷 `小说库` 不会带走（与 `CHANGELOG:86` 一致）。
-- **绝不能动**：
-  - `小说库` 中任何个人数据：书籍 `.json`、`_book_trash.json`、`备份/`、`背景图片缓存/`（可能含作者图片）。做验证请复制程序到隔离目录并用无个人数据的测试书，不要拿真实书库试删/试裁/试重置。
-  - `.gitignore` 已排除 `小说库/*`，**唯一例外**是内置教程 `小说库/使用教程.json`（`.gitignore:11-12`，随安装包分发 `package.json:27`）；如非有意维护教程，不要改它。
-  - `D:\ysqjl\NSM\交互式更新日志\` 是用户在测试阶段的提问/回复归档（2 个文件），位于仓库外；只读，不要修改或移动。它不是缺陷清单或交接文档，不要据此判断 bug 状态。
-  - 启动/退出时 `cleanTempFiles()` 会删除程序顶层/工作区顶层命中 `_test*`、`_chk*`、`_tmp*`、`_debug*`、`_dbg*`、`_b<数字>.txt`、`_*_out*.txt|log|json`、`_*.log|tmp`、`*.tmp`、`~$*` 等模式的**文件**（`main.js:47-87`）；目录、`小说库*`、`_book_trash.json` 被跳过（`main.js:77-79`）。**不要用这些前缀命名临时文件/调试产物**，否则启动即被清掉。
-  - `node_modules/`、`dist/` 为忽略/产物目录（`.gitignore:2-3`）。
+**业务代码 v1.3.0 已完成，用户已验收 QA v12 的应用功能；安装器问题也已由 WorkBuddy（2026-12-26 20:27）在本机定位并构建成功。** 当前 `app\dist\小说设定管理器 Setup 1.3.0.exe` 是 **82,883,002 字节的完整成品**（SHA-256 `7BC9D9E424A7A8682358180FBC7216BE8C28ABB439CFE9E61FC24F6A5F921027`），WorkBuddy 已做隔离安装/卸载验收。Git 尚未提交/推送，1.3.0 的 GitHub Release 尚未上传。**本机必须先把安装包复制到 `app` 目录树外再双击运行/上传验证**（见第4节 ACL+TEMP 说明）；直接留在 `dist` 里双击仍会报 temp 错。
 
-## 2. 架构地图与不可破坏的约束
+## 1. 当前版本、技术栈、路径
 
-| 文件 | 职责 | 关键位置 |
-|---|---|---|
-| `main.js` | 主进程：无边框窗口、IPC、文件读写、备份、图片缓存、书籍回收站、临时文件清理、退出握手 | 窗口/安全 `91-107`；退出握手 `114-119, 674-677, 707-710`；项目 CRUD `153-271`；图片 `286-534`；导入导出 `536-599`；书籍回收站 `601-671` |
-| `preload.js` | 通过 `contextBridge` 暴露有限的 `window.electronAPI`；渲染进程不碰 Node | `preload.js:6-51` |
-| `renderer.js` | 全部界面与业务状态：书库页、画布/词条、详情页、搜索、拖放、裁剪、设置、回收站、撤销、自动保存 | 约 8900 行；入口/状态见下 |
-| `index.html` / `style.css` | 结构与样式（含内置帮助、层级 z-index、sticky 帮助搜索条） | `style.css:268,283-287,349` |
-| `installer.nsh` | NSIS 默认安装目录与卸载询问是否保留`小说库` | `installer.nsh:1-13` |
+- **版本**：`package.json`、`package-lock.json`、帮助页脚均已是 **1.3.0**；`CHANGELOG.md` 顶部新增 v1.3.0 摘要。
+- **技术栈**：Electron 28.3.3 + 原生 HTML/CSS/JS（无前端框架）。`main.js` 主进程、`preload.js` 白名单、`renderer.js` 业务、`index.html` 帮助/结构、`style.css`。
+- **Node/npm**：本机 `D:\ruanjian\nodejs\node.exe`、`npm.cmd`（Node 24）。`ELECTRON_RUN_AS_NODE` 不能设置（否则 Electron 启动成 Node）。
+- **Git**：`main`，HEAD `aa06190`（原 v1.2.0 交接 + 文档提交），本地领先 `origin/main` 3 个文档提交。**所有本轮改动未提交、未推送。**
+- **构建工具版本（已改变）**：`devDependencies.electron-builder` 已从 `^24.9.1`（实际24.13.3）升级到 **`^26.18.0`**；`build.toolsets.nsis = "1.2.1"`（NSIS 3.12 工具集）。`node_modules` / `package-lock.json` 已由 npm 更新。`package.json.bak`、`package-lock.json.bak` 是升级前手动备份（忽略文件）。
+- **当前真实已安装程序（重要）**：`D:\ysqjl\小说设定管理器\novel-setting-manager` 里有手动恢复的 **1.3.0.0** 程序文件 + 完整原书库；**没有 `Uninstall 小说设定管理器.exe`，没有 HKCU 卸载/应用注册表项**，不是正常安装状态。WorkBuddy 的新安装器已做隔离验收但**尚未**用它恢复正式目录（需先备份书库再干净安装）。不要把这个当正式安装范例。
+  该目录的 `小说库` 有 5 个文件（仙历录.json、朝天阙.json、示例.json、莲花今世_今世莲.json、使用教程.json），与升级前备份 SHA-256 一致。**不要删除或覆盖这些书。**
+- **数据目录约定**（沿用 v1.2 交接，未改）：打包版书库在 exe 同目录的 `小说库`，源码运行在 `process.cwd()/小说库`；全局偏好是 renderer localStorage（`novel-tool-*`），书库内不含全局设置。书是单个 JSON；`_book_trash.json`、`备份/`、`背景图片缓存/` 都在书库内。
 
-**关键数据结构（以当前代码为准）**
-- 运行时唯一打开的书：`currentProject = { nodes: [], connections: [], ... }`（`renderer.js:91-98`）；`currentFilePath`、`currentProjectName`、`rootNodeId`（`renderer.js:100-102`）。新建书的初始字段：`projectName, version:'2.0', nodes, connections, trash, bookTrash, canvasBg, createdAt`（`main.js:219-228`）。
-- 词条节点中已确认使用的字段：`id, parentId`（根层用 `'__root__'`）、`title, summary, content, x, y, color, textColor, bgImage, bgTransparent, layoutLocked, lastModified`（`renderer.js:1883+`、`5759-5769`、`8004-8005`、`3253-3267`）；**完整字段集合待核实**（引用别名字段名未核对，但初始化明确不清别名，`CHANGELOG:54`）。
-- 书级字段另有 `detailBg / detailBgLink / detailBgFit / detailTextColor` 等（`renderer.js:4853-4855,6964`）。
-- 运行期全局状态（换书必须处理）：`undoStack`（最多 50 条，`renderer.js:6950-6966`）、`clipboardNodes / cutPendingIds`、`resetSnapshotStack`（带 `file` 归属，`renderer.js:4239-4245`）、`navHistory / navForwardHistory`（`138-140`）、`canvasScrollMap`（`1847`）、详情搜索/拖放/裁剪状态等。
-- 持久化：书为**单个缩进 JSON**（`main.js:202-210`）；图片以相对路径 `背景图片缓存/xxx_时间戳.ext` 存于书 JSON（正斜杠，`main.js:330,393`），裁剪只新增不覆盖（`main.js:368-398`）。
+## 2. 本轮 v1.3.0 做了什么（业务代码）
 
-**不可破坏的约束**
-1. 安全模型：`contextIsolation:true`、`nodeIntegration:false`（`main.js:101-102`）；渲染进程只能走 `preload.js` 白名单，不要在 renderer 引入 Node/远程内容。
-2. 保存链：renderer `scheduleSave()`（`renderer.js:1319`）→ `saveCurrentProject()`（`1112`）→ IPC `save-project`（`main.js:202-210`）；退出由主进程 `close` 拦截并发 `before-quit`，渲染进程保存/确认后必须调 `quitConfirmed()` 才会设 `isQuitting=true` 并 `app.quit()`（`main.js:114-119,674-677`；`renderer.js:8395-8413`）。改退出流程不要让窗口关不掉或双写盘。
-3. 文本等价：详情正文/标题/摘要的 DOM 只放真实 `\n`，保存读 `innerText`（`renderer.js:3255,3266,3488`），回车被 `bindEnterAsLineBreak` 统一为换行（`3292-3310`）；界面 = 存档 = 重开一致。
-4. 图片文件名规则：基础名先去自有时间戳（`main.js:293-298`），新文件 `base_时间戳.ext` 或 `base_裁剪_时间戳.ext`，永不覆盖（`main.js:322-328,382-392`）；清理扫描必须看全库（含 `_book_trash.json`）避免误删（`main.js:497-504`）。
-5. 层级：悬浮窗 6000 < 裁剪 6500 < 设置/帮助 7000 < 二级弹窗 7100 < 标题栏 8000（`style.css:268,349`，`renderer.js:7623-7624`）；帮助 sticky 搜索条本身**不得铺独立背景/底线**（`style.css:283-287`，`CHANGELOG:44`）。
-6. localStorage 键名沿用旧 `novel-tool-*`（如自动保存、间隔、详情页宽度）；随意改名会让用户全局设置“丢失”。
+改动文件（当前 `git status` 的核心）：`renderer.js`、`style.css`、`index.html`、`main.js`、`preload.js`、`installer.nsh`、`README.md`、`CHANGELOG.md`、`package.json`、`package-lock.json`。完整阶段记录见工作日志。
 
-## 3. 最重要的设计取舍与已知坑
+- **撤销/重做重做**
+  - 画布 `Ctrl+Z / Ctrl+Y`（或 Ctrl+Shift+Z）标准连续撤销；撤回新建/移动/删除等自动定位到相关层级。
+  - 详情标题 / 摘要 / 正文 **三个字段各自独立**的自定义文字历史；按每次输入/删除逐步回退；中文输入法组合以自然步骤分组，不记录未上屏拼音；粘贴、跨字段/外部粘贴、拖入、查找替换均主动记快照；光标随撤销恢复。
+  - 默认“页面切换时保留撤回历史”关：进详情清画布历史、离开详情清文字历史；开启后分别保留（各字段分别留在内存）。该设置行新增独立“恢复默认”按钮。
+  - 编辑词条弹窗保持浏览器原生共享历史（用户明确选择）。
+  - **初始化本书不再进 Ctrl+Z**，并同时清空画布与详情三字段历史；独立“重置前快照/恢复上次重置”仍在。
+  - 永久删除/清空回收站会写入墓碑并清洗旧快照，不能撤回复活；剪切粘贴沿用原ID，修复“剪切A/B进C→永久删除C→撤销让A/B回来”。
+- **回收站**
+  - 每次删除独立记录；先删子再删父分为两条；父未恢复时孤儿子项禁用恢复并提示先恢复父；父恢复不带回先前单独删的子项；超过99显示`99+`无省略号。
+  - 永久删除不能撤回复活（提示相关词条已彻底删除/没有可撤回内容）。
+- **导出/改名/摘要**
+  - 书库多选导出重名 → NSM 风格应用内弹窗（覆盖/跳过/取消）；单本系统保存框不变。
+  - 导出 Markdown 文件名按当前书名；摘要可逆标记块往返（已有）。
+- **外观/启动**
+  - 恢复旧亮面毛玻璃标题栏/工具栏，底色自身绘制 + `::before` 承载模糊，以防重启后整栏消失。
+  - 修复夜间模式启动时提前 render 导致“渲染出错，请查看控制台”的误报。
+- **默认词条背景色（v11 新功能）**
+  - 位置：设置→全局设置→“词条背景图默认显示方式”上方。预设含 `#000000` 黑、白和浅色常用色 + 取色器/Hex；只影响设置之后**新建的普通词条**（创建时 `getColor()` 写入，旧词条不改；复制保留原样式；引用词条保留淡蓝；未设置保持原随机柔和色）。有单独“恢复默认”；恢复全部默认/初始化勾选全局恢复时清空。
+- **覆盖安装/卸载脚本**
+  - `installer.nsh` 已有：升级时先备份旧书库到同级 `.nsm_upgrade_backup`，覆盖后若需恢复；新卸载器询问是否保留书库并复制到 `.nsm_keep` 再删程序。v1.2.0 旧卸载器相关临时绕过实验已全部回滚，**当前 installer.nsh 是实验前那版自定义脚本**（无 DisplayVersion bypass）。
+- **帮助/文档**
+  - 帮助做了本版最小事实更新（撤销、默认背景色、卡片底色、全局共8项等）；**全面精简重构**仍未做。
+  - README/CHANGELOG 已补 v1.3.0；曾加的“ASCII文件名/旧卸载器已修复”语句已删（未经证实/失败）。
+- **已知未做/以后可选**：只读 Markdown 第二视图、字体大小、夜间模式自动黑底白字（用户都决定以后再说）；词条固定位置/统一卡片尺寸更早已撤下或未确认。
 
-1. **便携数据 vs 本机全局偏好**：书、备份、图片缓存都放`小说库`；主题/自动保存/详情页宽度/裁剪锁定等放 localStorage（`CHANGELOG:86`）。取舍：拷走`小说库`不带走全局偏好；代价是设置与书文件分两处，重置本书时部分按钮会顺带改全局（`CHANGELOG:39,79`）。不要把全局偏好塞进书 JSON，也不要让“仅重置本书”误伤全局。
-2. **单体 renderer + 薄 IPC + 整文件保存**：无框架/无打包器，状态是模块级可变全局；每次保存整本 JSON 同步写盘（`main.js:204`）。实现简单、离线可控；代价是重绘与回归面大（`renderCanvas` 会清掉所有 `.node` 重建，`renderer.js:1848-1854,1881-1883`），大书与大图可能卡顿（见第 4 节性能项）。
-3. **contenteditable + innerText 文本模型**：详情页用浏览器可编辑区，靠自定义回车/拖放/查找逻辑维持纯文本语义；应用撤销栈与浏览器原生撤销栈并存，拖放文字后 `Ctrl+Z` 需路由到应用撤销（`renderer.js:7775-7780`）。任何新编辑行为都要同时验证保存/重开一致性与撤销。
-4. **图片缓存“只增不覆盖”**：导入/裁剪都生成新文件并带导入时间戳，避免旧引用指错图；代价是缓存会增长，只能用全库引用扫描清理（`main.js:455-521`）。清理逻辑不能漏掉回收站、快照或新字段里的引用。
-5. **启动自动清临时文件**：按文件名模式清理顶层垃圾（`main.js:47-87`）；开发时别把重要文件命名为 `_test*` / `*.tmp` 等，也别把清理范围扩大到目录或`小说库`。
-6. **已知边界风险（未运行验证）**：`save-project` 直接 `writeFileSync` 覆盖，无临时文件+原子替换（`main.js:202-210`）；`backup-project` 文件名只精确到秒且无重名序号（`main.js:443-445`），同秒连续备份可能覆盖；`read-image-data` 的 `abs.startsWith(projectDir)` / `delete-cache-image` 同样用字符串前缀判断（`main.js:349,406`），不是路径分隔符边界判断（同前缀兄弟目录理论风险）；`read-image-data` 允许读任意绝对路径图片（`main.js:343-344`，注释称用于旧数据）。以上均标「待核实」。
+## 3. 验证状态
 
-## 4. 高风险回归点（状态 → 症状 → 根因 → 修在哪里 → 为什么容易回归 → 怎么验收）
+- **用户已确认**：v9 的详情逐字撤销/中文粒度/粘贴撤销/连续撤销/光标、初始化、回收站、默认背景色、设置恢复默认按钮等；v12 的收尾项也已测。用户原话“测试完毕，问题已全部解决”（针对 v9 功能态），后续 v10–v12 是数据/默认背景/帮助。
+- **最新可运行验收快照**：`D:\ysqjl\NSM\app-test\manual-acceptance-v12\NSM-QA-v12.exe`（旧 builder 的 QA 构建，带自己的书库/偏好；不是正式安装包）。
+- **当前 `app\dist\win-unpacked`**：已核对 app.asar 的 renderer/style/index/preload/main/README SHA-256 与当前源码一致、asar package version 1.3.0、无 `QA_USER_DATA_DIR` 重定向；exe FileVersion 1.3.0.0（2026-12-24 23:48）。
+- **不要做的事**：直接双击 `app\dist` 里的 Setup（受 ACL+TEMP 组合影响会报错）；先复制到 app 树外再运行。
 
-### 4.1 详情编辑换行（正文 / 标题 / 摘要）
-- **状态**：已修复，仍需回归关注
-- **症状**：空行按一次回车，切走/重开多出一行；文末连按回车行数对不上；摘要手动换行保存后丢失（`CHANGELOG:58,64`）。
-- **根因**：浏览器回车生成 `<div>/<br>` 块结构，保存用 `innerText` 把块和 `<br>` 各算一个换行。
-- **修在哪里**：`renderer.js:3292-3310` `bindEnterAsLineBreak`（三块都绑），保存 `3255,3266,3488`；`CHANGELOG:58,64`。
-- **为什么容易回归**：恢复默认回车、粘贴插 HTML、改 `contenteditable` 或保存改用 `textContent/innerHTML`、输入法组合期误拦截。
-- **怎么验收**：正文空行按 1 次 Enter、`Ctrl+Enter`、粘贴多行、中文输入法组合后，保存→切词条→重开书籍，界面/存档/读回行数完全一致；标题/摘要同样验证，连续空格与手动换行保留。
+## 4. 安装器问题（已解决；详细排查见专项总结）
 
-### 4.2 详情选区与搜索高亮 / 查找栏
-- **状态**：已修复，仍需回归关注
-- **症状**：打开书整页（工具栏+详情）被全选；搜索 `abc` 后在左侧打字，高亮变成 `Xabc`；从「正文搜索」跳转或切换词条后查找框 `✕` 不出现（`CHANGELOG:53,55,56`）。
-- **根因**：`Ctrl+A` 默认行为漏出、DOM 重建后选区锚点重映射为整页；CSS Custom Highlight 的 Range 是“活的”，起点插字会自动扩张；程序写搜索框不触发 `input`。
-- **修在哪里**：`renderer.js:3335` `clearFindHighlights`（只清高亮不删选区）、`3402-3407` `scheduleDetailFindRefresh`（延后一拍、组合期也重算、不自动滚动）、`7506` `syncDetailFindClear`、`3566` 查找回车；`CHANGELOG:53,55,56`。`Ctrl+A` 最早拦截与重映射清理的确切行号**待核实**。
-- **为什么容易回归**：新增 `Ctrl+A` 分支提前 return；重建 DOM 后不清 selection；改回只在 `input` 且 `!isComposing` 时重算；重算时恢复自动滚动；高亮实现改回插 `<mark>`（会拆文本节点，见第 5 节）。
-- **怎么验收**：搜 `abc` 并在其左侧输入普通字/中文输入法组合，高亮只覆盖 `abc` 且视图不跳；从正文搜索跳转后 `✕` 可见可清空；打开书/重绘/回书库不出现整页选区，详情正文内正常选字不受影响。
+详见 `..\更新日志\安装器问题总结_2026-12-26.md`（开头“最终根因”覆盖历史失败记录）。要点：
 
-### 4.3 详情拖放移动文本 + 自动滚动定时器
-- **状态**：已修复，仍需回归关注
-- **症状**：除首行外拖不到行首；竖线画在行首但松手不动（贴分界线/空白）；拖完滚动条被锁、向上拖被拉回、退出书籍仍在，只有重启消失（`CHANGELOG:57,59`）。
-- **根因**：行首 caret 矩形落在上一行；`drop` 目标为外层容器导致 `host=null` 静默跳过；16ms 全局 `setInterval` 只在“下次拖非文字”分支被停。
-- **修在哪里**：`renderer.js:8427-8466`（拖拽标记、`dragstart/dragend` 停滚动）、`8477` `detailCaretRangeAt`、`8603` `moveDetailTextTo`、`8710` 空行/空块 rect、`8761` `updateDetailDropCaret`、`8843-8856` `detailDragAutoScroll/stopDetailDragAutoScroll`、`8880-8897` `drop` 先停滚动并回退判定 host、`8802-8803` `beforeinput/blur`；`CHANGELOG:57,59`。
-- **为什么容易回归**：新增拖拽分支早退未调用 `stopDetailDragAutoScroll`；新增全局定时器无自停；改回按 `e.target` 判定可编辑区；行首测量改回旧矩形逻辑；新增详情编辑区未纳入 `detailEditHost`。
-- **怎么验收**：正文/标题/摘要互相拖（移动与 `Ctrl` 复制）；每行含自动折行行首、空行都能落；拖到面板最左留白/边界可落；拖到上下边缘自动滚动，松手/`dragend`/失焦/切书后滚动条可自由拖动；松手后选区保持且 `Ctrl+Z` 可撤销；外部纯文本拖入正常。
+1. **根因是 NTFS ACL + TEMP 位置组合**：`D:\ysqjl\NSM\app` 目录树有 `Everyone: DeleteSubdirectoriesAndFiles` 的 Deny + 不可解析 SID 的 Allow；当安装器 exe 位于 `app` 树内且 TEMP 在树外（默认C盘或D:\nsm-temp）时，NSIS stub 弹 `Error writing temporary file`。同文件复制到 app-test/C盘任意TEMP即可运行；或让 TEMP 指到 `app\.tmpbuild`（与exe同树）构建成功。**不是 NSIS 版本/中文文件名/Defender/源码问题；用户从下载目录正常安装不受该 ACL 影响。**
+2. electron-builder 26 会先生成约383 KB 的“卸载器提取器”并立即运行来导出 uninstaller；之前的 383,336 字节 Setup 是**中间产物**，不是正式成品。WorkBuddy 最终构建得到 82,883,002 字节完整安装器；旧383KB备份为 `app-test\broken-setup-383k.exe`。
+3. 新 NSIS3.12 的 `makensis.cmd` 批处理转发中文 `-D` 参数会被 GBK 弄坏（`line38`），`chcp65001` 无效；用 `ELECTRON_BUILDER_NSIS_DIR=D:\ysqjl\NSM\app-test\nsis312-direct` 直连 `Bin\makensis.exe` 可绕过。最终成功环境：`TEMP=TMP=D:\ysqjl\NSM\app\.tmpbuild` + 上述 NSIS_DIR + 镜像变量 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`、`ELECTRON_BUILDER_BINARIES_MIRROR=https://registry.npmmirror.com/-/binary/electron-builder-binaries/`，在app下用 `node node_modules\electron-builder\cli.js`。WorkBuddy 报告 `BUILD_EXIT=0`。
+4. WorkBuddy 报告隔离安装 `/S /D=...` rc0、程序完整、卸载器与HKCU注册正常；隔离卸载 `/S` rc0、程序/注册清除、测试书库完整保留、无 nsm_keep；正式目录/真实书库未受影响。助手只读复核了成品大小/版本/源码 asar hash/ACL/旧包备份；没有重复做安装验收。
+5. **`app\dist\小说设定管理器 Setup 1.3.0.exe` 现为完整成品 82,883,002字节/1.3.0；但本机不要直接在 dist 里双击，先复制到 app 树外（桌面/下载目录/app-test）再运行或上传 Release。**
 
-### 4.4 跨书运行期状态
-- **状态**：已修复，仍需回归关注
-- **症状**：A 书点过重置，到 B 书点「恢复上次重置」把 B 书换成 A 书重置前内容；B 书残留 A 书的撤销/剪贴板/前进历史（`CHANGELOG:66,68`）。
-- **根因**：`resetSnapshotStack`、`undoStack`、`clipboardNodes`、前进栈等是模块级全局，换书未清空；快照缺归属校验。
-- **修在哪里**：`renderer.js:1031-1034`（打开书清空）、`1086-1088`（退出/回书库清空）、`4222` `resetSnapshotOwner`、`4231` `pruneResetSnapshots`、`4239` `takeResetSnapshot`、`4276-4284` `restoreLastReset` 前再核对；`CHANGELOG:66,68`。
-- **为什么容易回归**：新增模块级缓存（搜索词、选中集合、裁剪状态、最近位置、详情滚动记忆等）忘记在 `openProject` / `switchToHomeList` 清理；恢复逻辑绕过 `pruneResetSnapshots`。
-- **怎么验收**：A 书执行重置/复制/剪切/导航后切到 B 书（及退出回书库再开）：撤销为空、剪贴板为空、「恢复上次重置」不可用或提示不串书、前进历史为空；A 书自身内恢复仍还原 A 书内容且只回 A。
+## 5. 当前这台电脑的清理/备份现场
 
-### 4.5 保存 / 退出 / 重置恢复 / 备份
-- **状态**：待核实（有代码证据，未运行验证；含下述风险）
-- **症状/风险**：关闭自动保存后离开/关窗是否按预期询问；写盘中途异常是否损坏整本 JSON；同秒两次备份是否互相覆盖。
-- **根因**：保存为整文件同步覆盖（`main.js:202-210`），无原子替换；备份文件名只到秒且无序号去重（`main.js:443-445`）；退出走 `close` 拦截 → `before-quit` → renderer 保存 → `quit-confirmed`（`main.js:114-119,674-677`；`renderer.js:8395-8413,7650`）。
-- **修在哪里**：自动保存开关/未保存检测/离开确认 `renderer.js:1081,1150,7650,8395-8413`；备份 `main.js:434-450`；重置恢复 `renderer.js:4231-4304`。重置快照“最多保留最近 10 次”由 `RESET_SNAPSHOT_MAX = 10` 实现（`renderer.js:4217,4253`），但只在模块内存里，重启即丢；`README:72` 未说明“仅本次运行”。
-- **为什么容易回归**：改退出流程忘调 `quitConfirmed` 导致窗口关不掉；`beforeunload` 与 `onBeforeQuit` 双写盘；自动保存关闭时仍偷偷保存或彻底不保存；改保存格式/字段无兼容处理；改备份命名去重规则。
-- **怎么验收**：关闭自动保存后编辑，分别测试退出到书库/关闭窗口的“保存/不保存/取消”（取消必须留在原界面）；开启自动保存关窗不丢改动；复制备份同秒连续触发两次（当前预期会覆盖 → 修复后应生成两个文件）；用测试书验证“恢复上次重置”只对当前书生效；最后检查 JSON 完整可解析。
+- **业务代码目录 `app`**：源码、图标、`node_modules`、`docs`、本次10个改动文件；用户手动备份 `package.json.bak`、`package-lock.json.bak`；`.tmpbuild`/日志曾清过又被构建重新产生（以实际目录为准）。
+- **`D:\ysqjl\NSM\更新日志\`**：主工作日志、`安装器问题总结_2026-12-26.md`、旧的评估文档等。
+- **`D:\ysqjl\NSM\历代版本\`**：`小说设定管理器 v0.1.8`、`v1.0.0`、`v1.2.0`、旧 icon、`HANDOFF-v1.2.0.md`。v1.2.0文件夹内是旧安装包/win-unpacked。
+- **`app-test\manual-acceptance-v3…v12`**：10个QA快照（各自完整运行时+测试书库，不是正式版）。保留v12即可；旧的可归档/清理。`open-manual-test.cmd`仍指v12；`人工验收清单.md`是v12说明。
+- **`app-test`额外残留（安装器排查用）**：`official-v12-library-backup`（原正式书库5文件备份，**先留着**）、`v12/v13-uninstall-reg-backup.reg`、`installer.nsh.custom-backup`、`old-setup-ascii.exe`（旧1.2安装器的英文副本）、`installed-oldfresh-test`（旧1.2测试安装）、`nsis312-direct`（新版NSIS直接exe测试目录，**最终构建仍依赖它**）、`broken-setup-383k.exe`（修复前383KB中间包备份）、`workbuddy_final.txt`（WorkBuddy结论）、`build_*.log`。这些都不是发布内容。
+- **全局 electron-builder 缓存**：`C:\Users\ysqjl\AppData\Local\electron-builder\Cache\nsis@1.2.1\nsis-bundle-3.12-196fv\makensis.cmd` 被助手加过 `chcp 65001 >nul`，原版在 `makensis.cmd.orig`；新NSIS测试目录引用了此缓存。恢复缓存可拷回 `.orig`（或删缓存重新下载）。
+- **真正个人正式目录**是 `D:\ysqjl\小说设定管理器\novel-setting-manager`（不是 `app\小说库`）。不要删除其 `小说库`；现在程序是手动恢复的1.3.0但无卸载器/注册。备份确认前不要清理。
 
-### 4.6 图片裁剪（缓存、透明、7000px、交互、锁定）
-- **状态**：已修复，仍需回归关注
-- **症状**：透明区变白底且变糊；反复缩裁图片越来越小；比例锁被边界挤变形；滚轮缩放卡顿；开关一勾跑到左边/比例行抖动；初始化后裁剪仍解着锁；重置本书词条样式不清背景显示方式（`CHANGELOG:67,69,70,73,74,75,79,81`）。
-- **根因**：按“框是否在图片内”填白+JPEG 而非按实际 alpha；超 7000px 时整图缩放；边界各自压宽高；每个 wheel 事件全量布局+重绘；受弹性布局影响；全局默认遗漏 `cropLock`；重置样式漏 `bgFit`。
-- **修在哪里**：透明判断导出 `renderer.js:6778`；`CROP_MAX_OUT=7000` `5980`、解锁下限与提示 `6352-6359`、只砍透明边/不缩内容 `CHANGELOG:74`；滚轮合并 rAF+60ms 与 `transform` `6157-6159,6555-6573`；裁剪应用 `6723`；文件名规则 `main.js:293-298,301-335,368-398`；全局设置默认 `renderer.js:1261`；全库引用扫描 `main.js:455-521`。
-- **为什么容易回归**：改导出格式或 `drawImage` 取原图像素逻辑；恢复“整图等比缩小到 7000”；改 `transform-origin`/布局属性；文件名重新叠加时间戳或覆盖；新图片字段未加入 `scan-library-cache`（`main.js:479-495`）；新增全局设置项未进默认值/初始化恢复。
-- **怎么验收**：解锁定把框拉出图片裁出透明区，应用后仍为透明（PNG）且不降分辨率；不透明区域输出 JPEG；>7000px 场景不缩图片内容并有提示；锁定/解锁下框不越界、比例锁不变形；触控板连续滚动缩放流畅；同一原图反复裁只新增文件、名字仅一个时间戳；初始化后「锁定裁剪框」回到默认锁定；清理未引用图片不删任何书（含回收站）在用图片。
+## 6. 现在怎么运行/交付
 
-### 4.7 词条多时的性能
-- **状态**：待核实（未做基准测试；以下是代码层风险点）
-- **症状**：未收到具体复现数据；大书打开/切画布/拖动/自动保存可能卡顿（待测）。
-- **根因**：`renderCanvas` 每次移除全部 `.node` 并重建（`renderer.js:1848-1854,1881-1883`），`renderAll` 有排队合并（`1813-1815`）；自动保存整本 JSON 同步写盘（`main.js:202-210`）；`scan-library-cache` 解析全库 JSON（`main.js:497-504`）；图片 `read-image-data` 同步读并 base64（`main.js:339-360`）。
-- **修在哪里**：已有局部优化：`DocumentFragment`（`renderer.js:1881`）、拖拽/缩放 rAF（`2068,2080,3113-3114`）、书库列表 `mtimeMs` 元数据缓存（`main.js:150-189`）。
-- **为什么容易回归**：给每个词条加未清理监听；设置变更频繁调用 `renderCanvas`（如 `renderer.js:4598,5937`）；自动保存间隔调到 300ms + 大书；把重排/查询放进渲染循环。
-- **怎么验收**：在隔离副本用无个人数据的 300/1000 词条测试书，分别测打开书、切换画布、拖动词条、打开详情、正文搜索、300ms 自动保存、裁剪大图；记录耗时/帧率/内存基线后再决定优化阈值（当前无既定指标，标「待核实」）。
+### 立即可用（推荐）
+- 直接运行 `D:\ysqjl\NSM\app\dist\win-unpacked\小说设定管理器.exe`；或把整个 `win-unpacked` 文件夹压缩成 `NSM-1.3.0-win-x64-portable.zip` 上传 GitHub Release。若用户需要旧书，把他们的 `小说库` 文件夹整个复制到解压目录 `win-unpacked\小说库`（此目录在开发构建中没有书，只有运行后生成）。不要删源数据。
+- GitHub 上不建议上传散落的 `win-unpacked` 单文件；zip 更完整。
 
-## 5. 失败 / 已回退的修改（不要重踩）
+### 以后重新构建安装器（本机已实测成功）
+- 在 `D:\ysqjl\NSM\app` 目录下设置这些进程环境变量（只影响当前窗口）：
+  ```
+  TEMP=TMP=D:\ysqjl\NSM\app\.tmpbuild
+  ELECTRON_BUILDER_NSIS_DIR=D:\ysqjl\NSM\app-test\nsis312-direct
+  CSC_IDENTITY_AUTO_DISCOVERY=false
+  ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
+  ELECTRON_BUILDER_BINARIES_MIRROR=https://registry.npmmirror.com/-/binary/electron-builder-binaries/
+  ```
+确保 `.tmpbuild` 存在，然后运行 `node node_modules\electron-builder\cli.js`（`npm.ps1` 可能被 PowerShell 执行策略阻止，用 cmd 或直接 node cli）。WorkBuddy 已用此组合 `BUILD_EXIT=0` 生成完整 82.8MB 安装器。否则会因 ACL+TEMP 在 383KB 中间提取器阶段失败。
+- 构建后**先将 Setup 复制到 app 目录树外**（如 `app-test` 或下载目录）再运行验证/上传；本机直接在 `dist` 里运行仍会命中ACL问题。最终用户正常安装不受影响。
+- 新成品已由 WorkBuddy 在隔离目录做安装+卸载验收通过；正式书库/正式目录尚未用新安装器恢复。若要做，先备份书库、安装到正式目录，并核对5个书文件 SHA-256。
+- 恢复/升级 `installer.nsh` 的旧书库备份逻辑要保留；被回滚的 v1.2.0 bypass 已删。若真机覆盖升级从旧1.2.0仍失败，再考虑另案处理（当前正式目录已无旧卸载器注册）。
 
-有代码/注释明确证据的如下；其余历史尝试因旧开发对话与新任务不连续，统一标「待核实」，不臆造（需要查历史时可读 Cline 本机会话记录）：
+## 7. Git / GitHub 上传前还要做
 
-- **用 `<mark>` 包裹帮助搜索命中** → 会拆碎文本节点；后改为一棵文本节点 + CSS Custom Highlight（节点可整体重建，定位只需一个 Range）。见 `renderer.js:232-234`；不要恢复插 `<mark>`。
-- **依赖浏览器原生拖拽移动详情文字** → 实测只有拖影、文字不移动；后改为拦截拖拽并按 char offset 重挂原 Range。见 `renderer.js:8427-8430,8603`；不要退回“交给浏览器处理”。
-- **裁剪滚轮每个事件都全量量布局+重绘位图** → 触控板一连串事件造成卡顿；后改为每帧合并 + `transform` + 60ms 兜底，输出仍取原图原生像素。见 `renderer.js:6157-6159,6555-6573`；不要改回逐事件流程。
-- **裁剪导出“框在图片内就填白+JPEG”** → 透明像素被压白且模糊；后改为按实际 alpha 选 PNG/JPEG（`.jpg` q0.95 / `.png` 无损），与框/图边界无关。见 `renderer.js:6776-6778`、`CHANGELOG:69`；不要按框位置猜格式。
-- **超 7000px 时把整张图（含内容）等比缩小** → 越裁越小越糊；后改为只砍多余透明边，图片内容 1:1，仅原图本身超限时整块缩到 7000px 内。见 `CHANGELOG:74`、`renderer.js:6352-6359,6778-6801`；不要恢复整图缩放。
-- **拖放/程序复制文字后让浏览器原生撤销处理** → 原生撤销不知道应用改过 DOM；后改为命中 `detailTextDragLabel` 时自定义 `Ctrl+Z` 走应用撤销。见 `renderer.js:7775-7780`；不要删除该路由。
-- **裁剪弹窗「重置」按钮 + 打开默认“铺满裁剪区且框内缩 80%”** → 用户以为整图却悄悄裁掉两成；v1.2.0 改为默认「🔳 原图」且去掉重置按钮。见 `CHANGELOG:37,65`；不要恢复 80% 默认框。
-- **帮助 sticky 搜索条自带独立背景+底线** → 滚动时出现 90px 白带；后改为无头/无背景，头部与正文共用底板，遮罩用 sticky 条自身渐变。见 `style.css:283-287`、`CHANGELOG:44`；不要加回独立背景。
-- 未发现其他有确凿证据的“失败/回退”记录；该项总体状态标「待核实」。
+- 当前 `git status` 待提交：原6文件 + `README.md`、`CHANGELOG.md`、`package.json`、`package-lock.json`，加新改写的 `HANDOFF.md` 共 **11个**（`git status` 为准）。`dist/` 已忽略；`package*.bak` 被忽略；`app-test`在仓库外。
+- **不要提交**：`dist/`、`node_modules/`、`app-test/`、`小说库`里的非教程内容、`.tmp*`、构建日志、测试注册表备份等。
+- 本地 main 领先 origin 3 个旧文档提交，推送时一起上去。branch/tag：可先提交到 main，Release 打 `v1.3.0`。
+- 现在可上传 Release 的包括 **完整 82.8MB `dist\小说设定管理器 Setup 1.3.0.exe`** 和/或 portable zip；上传前复制到 app 树外验证。不要上传旧的383KB备份或 `nsis.7z` 中间包。GitHub Release 附件名若想避免中文可改为 ASCII（如 `NSM-Setup-1.3.0.exe`），README当前描述附件为英文名；改名不影响内部内容。
+- 用户确认上传 GitHub 后，还要把本文件与 Release 状态、最终校验和、handoff 后续事项更新到工作日志/README；这是上一轮约定。
 
-## 6. 待核实问题（接手先确认）
+## 8. 可能踩的坑（继承 v1.2 交接且本轮新增）
 
-- **已核实（DSH）**：当前 `HEAD` = `origin/main` = GitHub `main` = `6a7db85`；撰写前工作区干净，只新增本文件；`v1.2.0` 标签实际指向 `c664b71`。见第 9 节。
-- 「待核实」干净机器上的实际安装/构建链：Node 版本、`npm install` 是否需网络、`electron-builder` 是否可用、NSIS 是否需额外工具；本次未运行 `npm start`/`npm run build`。
-- **已核实（DSH）**：`RESET_SNAPSHOT_MAX = 10` 在 `renderer.js:4217`，入栈后超出 `shift()` 在 `4253`；快照只存在模块内存数组，未发现持久化，重启即丢。`README:72` 的“最多保留最近 10 次”没有说明是仅本次运行。见第 9 节。
-- 「待核实」书籍/词条**完整字段清单**与旧版（`project.version` 非 `2.0` 或缺失字段）的兼容逻辑；本会话只核对了部分字段。
-- 「待核实」`renderer.js` 未通读（约 8900 行，仅定点检索）：`Ctrl+A` 具体拦截行、全部输入框/textarea 绑定行号、全部 localStorage 键、全部全局运行期状态清单需补查。
-- 「待核实」保存健壮性：`save-project` 非原子写（`main.js:202-210`）、备份同秒覆盖（`main.js:443-445`）、`delete-cache-image`/`read-image-data` 字符串前缀边界（`main.js:349,406`）均仅静态观察，未运行复现。
-- 「待核实」词条多/图片大时的实际性能与内存表现；无历史基准数据、无自动化测试结果。
-- 「待核实」应用是否“完整离线、无任何网络访问”：`main.js`/`preload.js` 定点检索未见网络模块；未通读 `renderer.js`，也未拦截验证。
-- 「待核实」封面/书库页视觉回归、NSIS 卸载时“保留小说库”交互（`installer.nsh`、`CHANGELOG:40`）未实际跑安装/卸载；仅 Windows 验证，macOS/Linux 未保证。
-- 「待核实」`read-image-data` 允许绝对路径读图片（`main.js:343-344`）是否为当前仍需保留的旧数据兼容行为及其安全边界。
+- `app\小说库` 只跟踪 `使用教程.json`；其它真实书在正式安装目录，不在仓库。任何清理先备份，别递归 `rmdir 小说库`。
+- 运行源码/构建前确认 `ELECTRON_RUN_AS_NODE` 未设置；否则 Electron 变 Node 退出。用 Node 路径 `D:\ruanjian\nodejs`。
+- `electron-builder` 26 对 Node/网络/新工具集有下载需求；镜像环境变量只对当前进程窗口有效。
+- 中文 `makensis.cmd` 参数 bug 的绕过 `app-test\nsis312-direct` 是测试/构建辅助目录，不属于项目源码、不要进 Release；但本机重新构建仍依赖它和 `.tmpbuild` TEMP。
+- **本机 `app` 目录带特殊 ACL（Everyone 拒绝删除子目录/文件等）**：安装器/构建临时文件在 app 树内时要将 TEMP 指到 `app\.tmpbuild`；成品要复制到 app 树外运行。这只影响这台机器的源码目录，不是用户环境问题。
+- 帮助完整版仍有旧式长文/少量过时细节；本版只修了事实错误，全面精简未做。
+- 默认文字颜色行为：新建时固化当时默认；从未写过 `textColor` 的旧词条会跟随当前默认（背景色不同，只对未来新建，不改旧）。如果以后统一要谨慎。
+- 详情撤销实现是自定义 DOM 快照 + 每字段栈，输入法/粘贴路径经过用户实测；改这里必须重跑手工与自动用例，别回归“整段撤销/拼音中间态/光标不跟随”。
+- 所有具体历史断言和测试记录见主工作日志；本文件是状态交接，不替代日志。
 
-## 7. 下一阶段推荐顺序（最安全的先做）
+## 9. 下一步待办优先级
 
-> 原则：先不动业务代码、先建立“可重复的验收证据”，再修低风险健壮性问题，最后才碰性能/架构。所有动态验证都在**隔离副本 + 无个人数据测试书**中进行，不碰真实`小说库`。
-
-1. **（最容易安全下手的第一项）把第 4 节验收清单落成文档并做一次隔离冒烟回归**：新增 `docs/QA-checklist-v1.2.md`（只写文档，不改代码）；把程序目录复制到临时位置，确认没有带入个人`小说库`或使用测试书，逐条跑 4.1–4.7，记录环境、步骤、实际结果、截图/日志。**验收标准**：清单覆盖 7 个高风险点且每条有 通过/失败/待核实 结论；原始`小说库`零改动；失败项有最短复现步骤与对应 `file:line`。
-2. **保存/备份健壮性**：`save-project` 改为同目录临时文件 → `rename` 原子替换（失败保留旧文件、清理临时文件）；`backup-project` 文件名同秒冲突时追加序号或毫秒并保持“不覆盖”。**验收标准**：模拟写盘中断后原 JSON 仍可解析；同秒连续备份生成两个不同文件；现有书籍 JSON 无需迁移即可打开；格式化字段与缩进不变（除非明确决定改）。
-3. **图片 IPC 路径边界**：把 `abs.startsWith(projectDir)` 改为 `path.relative(projectDir, abs)` 不含 `..` 且非绝对路径的判断（`main.js:349,406`），并确认相对路径与跨子目录缓存仍可用。**验收标准**：同前缀兄弟目录（如 `小说库2`）的路径被拒绝；正常`背景图片缓存/...`读取/删除/裁剪仍成功；删除不会越界。
-4. **重置快照语义对齐文档**：代码已是内存中最多保留 10 次（`RESET_SNAPSHOT_MAX`，`renderer.js:4217,4253`），但重启即丢；由你决定“补持久化”还是“在 README 说明仅本次运行”，并补测切书/重启。**验收标准**：实际行为与文档一致；跨书绝不串快照。
-5. **性能基线（仅测试，不预优化）**：用 300/1000 词条测试书在隔离副本采集打开、切画布、拖动、详情、搜索、300ms 自动保存、大图裁剪的耗时/帧率/内存；只有超阈值才优化 `renderCanvas` 或写盘策略。**验收标准**：形成可重复基线表与明确阈值（阈值由用户确认）；优化前后对比不回归功能。
-6. **回归自动化（可选）**：优先给纯函数/纯逻辑加单测或脚本（图片时间戳剥离、alpha 格式判定、裁剪最小比例、快照归属 prune、文件名后缀规则）；如引入 Electron E2E，需另评估依赖与离线要求。**验收标准**：本机一条命令可跑；不读写真实`小说库`；通过第 1 项的同一清单。
-7. **暂不建议**：引入打包器/框架重写 `renderer.js`、重命名 localStorage/JSON 字段、扩大启动清理范围、改图片缓存为覆盖写——除非有单独需求与迁移方案。
-
-## 8. 过时信息 / 不要再当真的说法
-
-- **旧路径 `D:\ysqjl\NovelSettingManager\novel-tool`**：不是当前项目；当前位于 `D:\ysqjl\NSM\app`（本会话 `Test-Path` 旧路径为 False）。不要从旧路径找源码、数据或备份。
-- **旧“问题汇总”/交互式更新日志**：原 `问题汇总.txt` 已被用户移动到 `D:\ysqjl\NSM\交互式更新日志`，文件为 `NSM更新日志1.0.0.txt`、`NSM问题汇总1.1-1.2.txt`，是测试期间的提问与回复合集，不是版本状态或开发结论。需要历史时优先看 Cline 本机会话记录、代码和 `CHANGELOG.md`。
-- **版本说法**：`v1.0` / `v1.1.0` 是内部未发布编号；`v1.1.0` 的新增/修复已计入 `v1.2.0`（`CHANGELOG.md:8-10`），当前版本只有 `v1.2.0`。包名是 `novel-setting-manager`、`appId` 是 `com.novel.tool`、显示名是「小说设定管理器」（`package.json:2-3,13-14`）；旧目录名 `novel-tool` 只是历史路径，代码内 `novel-tool-*` 的 localStorage 键名是**有意保留**的兼容行为，不是遗漏。
-- **界面旧称「首页」**：v1.2.0 已统一改为「书库页 / 词条主页」（`CHANGELOG:47`）；旧文档/旧截图里的“首页”已过时。
-- **`README` 中的“问题汇总.txt 已被 .gitignore 排除”**：规则仍成立；该文件现已移到仓库外的 `D:\ysqjl\NSM\交互式更新日志`。
-- **基线 `6a7db85`**：已核实这是 v1.2.0 的源码基线；`v1.2.0` 标签实际在 `c664b71`（仅差 README）。当前 `main` 还包含之后的文档提交，但源码未变。现有 `dist/` 是旧发布产物，不要当作本轮修改后的新构建交付。见第 9 节。
-- **“完整离线 / 不联网”**：`main.js`/`preload.js` 定点检索未见网络调用，但 `renderer.js` 未通读、未做抓包验证，标「待核实」；打包/依赖安装阶段可能需要网络。
-- **旧数据兼容**（旧路径导入的图片、早期 `project.version` 字段）：`main.js:343-344` 注释提到允许绝对路径读图片是为兼容旧数据/外部图片，但完整旧版迁移逻辑与现网兼容性未验证，标「待核实」。
-- 其余仅见于旧对话、交互式测试日志或未在本次读取的 `README` 段落中的说法，均不视为已证实。
-
-## 9. DSH 独立核验补记（2026-12-19）
-
-- **生成方式**：旧 Cline 任务因进程退出已无法继续，实际由 20:19 新开的 Cline 任务只读代码后生成这份文档；它没有旧对话记忆。DSH 复核了 Git 状态、部分代码引用和已完成文件，并补充本节。
-- **Git 基线已核实**：交接撰写时的源码基线是 `6a7db85`（当时 `HEAD` = `origin/main` = GitHub `main`）；核验时工作区只有新增的 `HANDOFF.md`，没有已跟踪文件的改动。`v1.2.0` 标签实际指向 `c664b71`（`6a7db85` 的父提交，差异只有 README 排版；源码未变）。此后新增的文档提交只含 `HANDOFF.md` 等说明文件；开工作分支从当前 `main` 开，不要从旧标签开，也不要只凭标签名判断最新代码。
-- **发布包核对**：GitHub Release `v1.2.0` 的安装包 SHA-256 与本地 `dist/小说设定管理器 Setup 1.2.0.exe` 一致（`a9e4af4b…e2776`）；本地 `app.asar` 中没有 `问题汇总.txt`，源码仓库也从未跟踪过它。仓库 `小说库/` 只跟踪 `使用教程.json`。
-- **已补正**：`resetSnapshotStack` 的上限确实存在：`RESET_SNAPSHOT_MAX = 10`（`renderer.js:4217`、`4253`）。它是仅内存的快照栈，未见跨重启持久化；所以 README 的“最多保留最近 10 次”应理解为单次运行内。
-- **运行环境（补充）**：实际安装的 Electron 为 28.3.3（`node_modules/electron/package.json`）；本次复核用 Node v24.19.0 对 `main.js`、`preload.js`、`renderer.js` 做了 `node --check`，均通过语法检查，但没有启动应用、没有做功能验证。
-- **测试问答归档**：用户确认原 `问题汇总.txt` 已移至 `D:\ysqjl\NSM\交互式更新日志`（2 个文件）；这不是文件丢失，也不是项目完结后的 bug 总结，而是测试期间的提问与回复。DSH 早期读过，但没有把它当作交接依据；不要修改或上传。
-- **权限状态**：Cline 自动批准现已收窄为仅 `Read files`；文件编辑、命令执行、联网和 MCP 会在执行前请求确认。不要恢复成全量自动批准。
-
-## 10. 工作日志约定（NSM 更新日志）
-
-- 从 2026-12-19 起，工作会话记录放在 `D:\ysqjl\NSM\更新日志\`（仓库外，不会进安装包）；规则见该目录的 `README.md`。
-- **一个工作会话一个 `YYYY-MM-DD_HHmm_主题.md`**，时间取开始处理这件事的时刻；范围是“开始处理这个任务到交付”，不按电脑开机/关机切分。同一话题跨天继续写在同一文件。能确定目标版本时在文件名前加 `vX.Y.Z_`，未定就在头部写「待定」。
-- 每条至少写：目标/背景、结论或改动、涉及提交、验证与未验证、未解决/下一步。只写有证据的事实，猜测标「待核实」。
-- `app/CHANGELOG.md` 仍是对外发布说明；`D:\ysqjl\NSM\交互式更新日志` 是历史测试问答归档。两者都不替代工作日志。
+1. **发布可用版本**：将完整 `dist\小说设定管理器 Setup 1.3.0.exe` 复制到 app 树外，用户/自己再跑一次安装验收，上传 GitHub Release；也可同时生成 portable zip。改 README 下载说明以匹配附件名（当前 README 仍写英文附件/便携未补）。
+2. 清理/恢复安装状态（用户确认后）：先备份正式目录书库，再用新成品干净安装（可保留5个书文件）；或者继续用当前手动恢复的1.3/便携版。勿删书库。正式目录当前无卸载器/注册，WorkBuddy新安装器已能生成这些。
+3. Git 提交/推送 11 个文件（含本 HANDOFF），打 v1.3.0；`dist`、app-test、备份不入库。上传后告知，按约定更新交接附件/最终校验和。
+4. 以后版本：只读 Markdown 视图、字体大小、夜间自动黑底白字（可选）、帮助全面重构。可继续评估 electron-builder 26 的 NSIS 中文 cmd 参数问题是否需永久修（当前绕过为本机 staging 目录）。

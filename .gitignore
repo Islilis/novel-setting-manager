@@ -16,6 +16,7 @@ dist/
 *.log
 *.tmp
 *.bak
+.tmpbuild/
 ~$*
 Thumbs.db
 desktop.ini

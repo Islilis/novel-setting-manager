@@ -36,8 +36,10 @@ input, textarea, [contenteditable="true"] { user-select: text !important; }
     position: fixed;              /* 固定在视口顶部，彻底脱离文档流：内容再多也挤不动它 */
     top: 0; left: 0; right: 0;
     height: var(--titlebar-height);
-    background: rgba(240, 242, 245, 0.78);   /* 灰色半透明毛玻璃 */
-    backdrop-filter: blur(16px);
+    /* 恢复旧版亮面毛玻璃观感：基础半透明底色自己始终绘制；模糊放到独立伪元素层，
+       即使重启后 GPU 合成层异常也不至于整栏背景消失（不会再变成默认底色）。 */
+    background: rgba(240, 242, 245, 0.78);
+    isolation: isolate;
     border-bottom: 1px solid var(--border-color);
     display: flex;
     align-items: center;
@@ -47,11 +49,18 @@ input, textarea, [contenteditable="true"] { user-select: text !important; }
     user-select: none;
     flex-shrink: 0;
     z-index: 8000;   /* 高于所有弹窗/面板，始终位于最顶层 */
-    transform: translateZ(0);
-    will-change: transform;
 }
 body.dark #customTitlebar {
-    background: rgba(26, 26, 46, 0.85);   /* 深色模式：深灰半透明毛玻璃 */
+    background: rgba(26, 26, 46, 0.85);
+}
+#customTitlebar::before, .toolbar::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    pointer-events: none;
+    z-index: -1;
 }
 #titlebarLeft {
     display: flex;
@@ -126,8 +135,8 @@ body.dark #customTitlebar {
     align-items: center;
     justify-content: space-between;
     padding: 10px 24px;
-    background: var(--toolbar-bg);   /* 恢复毛玻璃美化 */
-    backdrop-filter: blur(16px);
+    background: var(--toolbar-bg);   /* 恢复旧版半透明亮面；模糊在 ::before，背景自身不会随合成层消失 */
+    isolation: isolate;
     border-bottom: 1px solid var(--border-color);
     height: 60px;
     gap: 12px;
@@ -221,6 +230,15 @@ body.dark .node .node-divider { border-top-color: rgba(0, 0, 0, 0.22); }
 .node .node-summary { font-size:13px; color:var(--text-secondary); line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; padding-right:0; text-align:center; }
 .node .node-number { font-size:10px; color:var(--text-secondary); opacity:0.4; margin-top:4px; }
 .node .node-hint { font-size:11px; color:var(--text-secondary); opacity:0.5; text-align:center; margin-top:2px; }
+/* 状态图标放在分隔线下、提示文字两侧的留白里：标题和“双击进入子页面”都保持居中不受影响。
+   左边放内部布局锁定 📌，右边放引用标记 🔗；空组不占位。 */
+.node .node-footer { position:relative; min-height:16px; margin-top:2px; display:flex; align-items:center; justify-content:center; }
+.node .node-footer .node-hint { margin-top:0; }
+.node .node-status { position:absolute; top:50%; transform:translateY(-50%); display:flex; align-items:center; gap:1px; font-size:10px; line-height:1; opacity:0.78; pointer-events:none; white-space:nowrap; }
+.node .node-status:empty { display:none; }
+.node .node-status-left { left:-10px; }
+.node .node-status-right { right:-10px; }
+.node .node-status-icon { display:inline-flex; font-size:10px; line-height:1; cursor:default; }
 /* 子词条数量：绝对定位悬浮在卡片下方外侧（不改变卡片宽高，避免影响连接线与布局）
    注意：它在卡片外面、直接落在画布背景上，所以颜色必须跟随主题（不能用词条文字色，
    否则夜间模式下深色字会看不见） */
@@ -509,8 +527,34 @@ body.dark .crop-stage { background:#232329; }
 }
 .trash-item .trash-title {
     flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+}
+.trash-item .trash-title-text {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.trash-item .trash-count {
+    flex: 0 0 auto;
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-weight: 400;
+    white-space: nowrap;
+}
+.trash-item .trash-wait {
+    flex: 0 0 auto;
+    margin-left: 4px;
+    padding: 1px 6px;
+    border-radius: 8px;
+    background: var(--bg-primary);
+    color: #b7791f;
+    font-size: 11px;
     white-space: nowrap;
 }
 .trash-item .trash-actions {

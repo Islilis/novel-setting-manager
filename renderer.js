@@ -20,7 +20,12 @@ function genId() {
     return 'n_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
 }
 
+// 词条默认背景色：只用于"之后新建"的词条；未设置时保持原来的随机柔和配色。
+// 已存在词条的颜色不改，所以它和逐词条换色/复制样式/撤销历史互不干涉。
+const DEFAULT_NODE_BG_COLOR_KEY = 'novel-tool-default-node-bg-color';
 function getColor() {
+    const preferred = getDefaultNodeBgColor();
+    if (preferred) return preferred;
     const colors = ['#e8f5e9','#e3f2fd','#fff3e0','#fce4ec','#f3e5f5','#e0f7fa','#f1f8e9','#fff8e1'];
     return colors[Math.floor(Math.random() * colors.length)];
 }
@@ -550,12 +555,13 @@ if (helpShowPath) {
 }
 // 深色模式：标题栏 ☀️/🌙 图标切换（记住选择）
 const titlebarTheme = document.getElementById('titlebarTheme');
-function applyDarkMode(dark) {
+function applyDarkMode(dark, skipRender) {
     document.body.classList.toggle('dark', dark);
     if (titlebarTheme) titlebarTheme.textContent = dark ? '🌙' : '☀️';
     try { localStorage.setItem('novel-tool-dark', dark ? '1' : '0'); } catch (e) {}
-    // 刷新界面，让详情文字等随主题立即变化
-    try { renderAll(); } catch (e) {}
+    // 刷新界面，让详情文字等随主题立即变化；启动恢复主题时项目/视图还没就绪，先只上色，
+    // 等初始 loadProjects 统一 renderAll，避免在暗色启动时误报“渲染出错”。
+    if (!skipRender) { try { renderAll(); } catch (e) {} }
 }
 if (titlebarTheme) {
     titlebarTheme.addEventListener('click', () => {
@@ -565,7 +571,7 @@ if (titlebarTheme) {
 // 启动时恢复深色模式
 try {
     if (localStorage.getItem('novel-tool-dark') === '1') {
-        applyDarkMode(true);
+        applyDarkMode(true, true);
     }
 } catch (e) {}
 
@@ -611,7 +617,7 @@ if (titlebarClose) {
 }
 
 // ============================================================
-// 书库页批量删除
+// 书库页批量选择：同一份选中集合（homeSelectedIds）同时供“导出选中”和“删除选中”使用。
 // ============================================================
 
 btnHomeBatchMode.addEventListener('click', (e) => {
@@ -628,8 +634,8 @@ btnHomeBatchMode.addEventListener('click', (e) => {
         isHomeBatchMode = true;
         homeSelectedIds.clear();
         renderProjectList(currentProjectsCache);
-        syncHomeBatchSelectAll();   // 刚进批量删除：一个都没选，框自然回到未勾选
-        showToast('点击卡片选择/取消，点击「确认删除」执行', 1500);
+        syncHomeBatchSelectAll();   // 刚进批量选择：一个都没选，框自然回到未勾选
+        showToast('点击卡片选择/取消，再点「导出选中」或「删除选中」', 1800);
     }
 });
 
@@ -695,20 +701,22 @@ document.getElementById('homeBatchConfirmDelete').addEventListener('click', () =
         homeSelectedIds.clear();
         closeModal();
         showToast(`已删除 ${success} 本小说（可在书籍回收站恢复）`);
-        document.getElementById('homeBatchDropdown').style.display = 'none';
-        isHomeBatchMode = false;
-        renderProjectList(currentProjectsCache);
+        resetHomeBatchMode();
         loadProjects();
         loadBookTrash();  // 批量删除后书籍回收站也实时刷新
     });
 });
 
 document.getElementById('homeBatchCancel').addEventListener('click', () => {
+    resetHomeBatchMode();
+});
+
+function resetHomeBatchMode() {
     document.getElementById('homeBatchDropdown').style.display = 'none';
     isHomeBatchMode = false;
     homeSelectedIds.clear();
     renderProjectList(currentProjectsCache);
-});
+}
 
 document.addEventListener('click', (e) => {
     const dropdown = document.getElementById('homeBatchDropdown');
@@ -760,8 +768,8 @@ function renderProjectList(projects) {
         card.dataset.path = p.filePath;
         const timeStr = new Date(p.updatedAt).toLocaleString('zh-CN');
         if (isMultiselect && homeSelectedIds.has(p.filePath)) {
-            card.style.border = '2px solid #e74c3c';
-            card.style.boxShadow = '0 0 0 4px rgba(231,76,60,0.15)';
+            card.style.border = '2px solid var(--primary)';
+            card.style.boxShadow = '0 0 0 4px rgba(91,124,250,0.18)';
         } else {
             card.style.border = '';
             card.style.boxShadow = '';
@@ -805,8 +813,8 @@ function renderProjectList(projects) {
                     homeSelectedIds.add(path);
                 }
                 if (homeSelectedIds.has(path)) {
-                    card.style.border = '2px solid #e74c3c';
-                    card.style.boxShadow = '0 0 0 4px rgba(231,76,60,0.15)';
+                    card.style.border = '2px solid var(--primary)';
+                    card.style.boxShadow = '0 0 0 4px rgba(91,124,250,0.18)';
                 } else {
                     card.style.border = '';
                     card.style.boxShadow = '';
@@ -836,9 +844,11 @@ async function exportOneBook(project) {
     try {
         const res = await api.loadProject(project.filePath);
         if (!res.success) { showToast('加载失败: ' + res.error); return; }
-        const md = buildMarkdownFromData(res.data, project.name);
-        const result = await api.exportMarkdown(md, project.name);
-        if (result && result.success) showToast('已导出「' + project.name + '」');
+        // 以刚读到的书内 projectName 为准，避免书库列表缓存仍带着旧名。
+        const exportName = res.data.projectName || project.name || '未命名项目';
+        const md = buildMarkdownFromData(res.data, exportName);
+        const result = await api.exportMarkdown(md, exportName);
+        if (result && result.success) showToast('已导出「' + exportName + '」');
     } catch (e) {
         showToast('导出失败: ' + e.message);
     }
@@ -988,9 +998,16 @@ function showRenameProjectModal(project) {
             // 重命名时同步修改磁盘上的 .json 文件名（冲突自动加序号）
             const result = await api.renameProject(project.filePath, newName);
             if (result.success) {
+                // 若这本书还留在编辑器内存中，名称也立即同步，后续导出不用重新打开。
+                if (currentFilePath === project.filePath) {
+                    currentFilePath = result.filePath;
+                    currentProjectName = newName;
+                    if (currentProject) currentProject.projectName = newName;
+                    if (editorTitle) editorTitle.textContent = newName.length > 16 ? newName.slice(0, 16) + '..' : newName;
+                }
                 closeModal();
                 showToast('已重命名为「' + newName + '」');
-                loadProjects();
+                await loadProjects();   // 等书库刷新完，避免紧接着导出时仍拿旧项目对象
             } else {
                 showToast('重命名失败: ' + result.error);
             }
@@ -1028,8 +1045,11 @@ async function openProject(filePath) {
         projectDirty = false;      // 刚打开的这本书：没有未保存的改动
         leaveWithoutSaving = false;
         // 上一本书留下的运行期历史一律不跟过来（撤销栈 / 剪贴板 / 重置快照 / 前进栈）
-        undoStack.length = 0;
+        clearCanvasHistory();
         clipboardNodes = [];
+        clipboardIsCut = false;
+        cutPendingIds.clear();
+        clearNativeDetailHistory();
         clearResetSnapshots();
         navForwardHistory = [];
 
@@ -1084,7 +1104,9 @@ function switchToHomeList(force) {
     }
     cancelCutPending();    // 退出书籍：取消"剪切待粘贴"（恢复淡灰词条）
     clipboardNodes = [];   // 清空剪贴板：避免把上一本书复制的词条粘到另一本书
-    undoStack.length = 0;  // 清空撤销栈：避免在别的书 / 书库页还能撤回上一本书的修改
+    clipboardIsCut = false;
+    clearNativeDetailHistory();
+    clearCanvasHistory();  // 换书/回书库：清空画布撤回重做，避免对上一本书操作
     clearResetSnapshots(); // 同理：清掉"重置前"的快照，避免在别的书里点「恢复上次重置」套用上一本书的配置
     if (trashPanel && !trashPanel.classList.contains('hidden')) {
         trashPanel.classList.add('hidden');
@@ -1169,6 +1191,9 @@ function markProjectClean() {
 const DEFAULT_NODE_TEXT_COLOR_KEY = 'novel-tool-default-node-text-color';
 function getDefaultNodeTextColor() { try { return localStorage.getItem(DEFAULT_NODE_TEXT_COLOR_KEY) || ''; } catch (e) { return ''; } }
 function setDefaultNodeTextColor(v) { try { if (v) localStorage.setItem(DEFAULT_NODE_TEXT_COLOR_KEY, v); else localStorage.removeItem(DEFAULT_NODE_TEXT_COLOR_KEY); } catch (e) {} }
+// 默认背景色只在"新建词条取色"时生效（getColor）；不像默认文字色那样参与已存在词条的渲染回退。
+function getDefaultNodeBgColor() { try { return localStorage.getItem(DEFAULT_NODE_BG_COLOR_KEY) || ''; } catch (e) { return ''; } }
+function setDefaultNodeBgColor(v) { try { if (v) localStorage.setItem(DEFAULT_NODE_BG_COLOR_KEY, v); else localStorage.removeItem(DEFAULT_NODE_BG_COLOR_KEY); } catch (e) {} }
 
 // 把设置面板里「词条默认文字颜色」的选色框刷新成当前值（面板没开就跳过）
 function syncDefaultColorInputs() {
@@ -1180,6 +1205,15 @@ function syncDefaultColorInputs() {
     a.value = /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : '#1a1a2e';
     const h = document.getElementById('defaultNodeTextColorHex');   // 旁边那个"能复制/粘贴"的颜色值输入框
     if (h) h.value = a.value;
+    // 默认背景色没有"实际兜底色"（未设置时随机柔和色）；色块未设置时只是显示白色占位，
+    // 真正是否设置了看 getDefaultNodeBgColor()，避免误以为默认变成了纯白。
+    const bg = document.getElementById('defaultNodeBgColor');
+    if (bg) {
+        const bv = getDefaultNodeBgColor();
+        bg.value = /^#[0-9a-fA-F]{6}$/.test(bv) ? bv.toLowerCase() : '#ffffff';
+        const bh = document.getElementById('defaultNodeBgColorHex');
+        if (bh) bh.value = bg.value;
+    }
 }
 
 // 自动保存间隔（可在 ⚙️ 设置里调整，单位毫秒）
@@ -1262,9 +1296,11 @@ const GLOBAL_SETTINGS_DEFAULT = {
     dark: false,            // 主题：浅色（默认不开深色模式）
     autoSave: true,         // 自动保存：开
     saveInterval: 1500,     // 自动保存间隔：1.5 秒
+    preserveUndo: false,    // 页面切换时保留撤回历史：默认关（减少跨区域误撤）
     bgFit: 'cover',         // 词条背景图默认显示方式：铺满裁切
     pastePos: 'mouse',      // 词条粘贴位置：鼠标位置
     defaultTextColor: '',   // 词条默认文字颜色：内置默认
+    defaultBgColor: '',     // 词条默认背景色：未设置（之后新建普通词条用随机柔和配色）
     detailWidth: 400,       // 详情页宽度：400px
     cropLock: true          // 🔒 锁定裁剪框：锁定
 };
@@ -1292,7 +1328,8 @@ function globalSettingsSummary() {
     return [
         autoSaveEnabled ? `自动保存 ${secs}` : '自动保存 关',
         document.body.classList.contains('dark') ? '深色' : '浅色',
-        fit, pos, `详情页 ${w}px`, `裁剪框${cropLock ? '锁定' : '自由'}`
+        fit, pos, `详情页 ${w}px`, `裁剪框${cropLock ? '锁定' : '自由'}`,
+        preserveUndoHistory ? '保留撤回历史' : '切换清撤回历史'
     ].join(' · ');
 }
 function renderGlobalSettingsSummary() {
@@ -1305,9 +1342,11 @@ function resetAllGlobalSettings() {
     applyDarkMode(GLOBAL_SETTINGS_DEFAULT.dark);
     setAutoSaveEnabled(GLOBAL_SETTINGS_DEFAULT.autoSave);
     setSaveInterval(GLOBAL_SETTINGS_DEFAULT.saveInterval);
+    setPreserveUndoHistory(GLOBAL_SETTINGS_DEFAULT.preserveUndo);
     setNodeBgFit(GLOBAL_SETTINGS_DEFAULT.bgFit);
     setPastePosMode(GLOBAL_SETTINGS_DEFAULT.pastePos);
     setDefaultNodeTextColor(GLOBAL_SETTINGS_DEFAULT.defaultTextColor);
+    setDefaultNodeBgColor(GLOBAL_SETTINGS_DEFAULT.defaultBgColor);
     setDetailWidth(GLOBAL_SETTINGS_DEFAULT.detailWidth);
     cropSetLock(GLOBAL_SETTINGS_DEFAULT.cropLock, true);
     syncDefaultColorInputs();
@@ -1405,7 +1444,7 @@ function ensureTrashCheckbox() {
         cb.dataset.bound = '1';
         cb.addEventListener('change', () => {
             if (cb.checked) {
-                (currentProject.trash || []).forEach(i => trashSelectedIds.add(i.id));
+                getVisibleTrashRoots().forEach(i => trashSelectedIds.add(i.id));
             } else {
                 trashSelectedIds.clear();
             }
@@ -1563,7 +1602,9 @@ function arrangeSelectedNodes() {
     const parentId = getDisplayParentId();
     const all = currentProject.nodes.filter(n => n.parentId === parentId && n.parentId !== '__root__');
     const sel = sortByVisualPosition(all.filter(n => selectedIds.has(n.id)));  // 按当前位置分行：先上后下，同一行内先左后右（手拖差几像素不再被误判成两行）
-    const others = all.filter(n => !selectedIds.has(n.id));
+    if (!sel.length) { showToast('请先选择词条'); return; }
+    const movingIds = new Set(sel.map(n => n.id));
+    const others = all.filter(n => !movingIds.has(n.id));
     pushUndo('自动排列');
     renderCanvas();  // 渲染后测量实际尺寸
     // 按词条实际大小流式排列（25px 缝隙），自动避开未选中词条
@@ -1916,20 +1957,23 @@ function renderCanvas() {
         const summaryStyle = `color:${textColor};opacity:0.7;`;
         const numberStyle = `color:${textColor};opacity:0.5;`;
         const hintStyle = `color:${textColor};opacity:0.5;`;
-        // 引用词条显示 🔗 标记
-        const refMark = isRef ? '<span style="font-size:12px; color:var(--primary); font-weight:600;" title="引用词条（内容与源词条同步）">🔗</span>' : '';
+        // 卡片状态小图标放在底部分隔线下，不占标题文字位置：
+        // 左侧是内部布局锁定 📌，右侧是引用标记 🔗。
+        const refMark = isRef ? '<span class="node-status-icon ref-mark" style="color:var(--primary); font-weight:600;" title="引用词条（内容与源词条同步）">🔗</span>' : '';
         // 内部布局锁定（📌）：该词条作为画布时，内部词条不会被自动排列打乱
-        const lockMark = node.layoutLocked ? '<span style="font-size:11px; color:var(--text-secondary);" title="内部布局已锁定（不参与自动排列）">📌</span>' : '';
+        const lockMark = node.layoutLocked ? '<span class="node-status-icon lock-mark" title="内部布局已锁定（不参与自动排列）">📌</span>' : '';
         el.innerHTML = `
             <div class="node-title" style="${titleStyle}">
-                ${refMark}
-                ${lockMark}
                 ${escapeHtml(title)}
             </div>
             <div class="node-summary" style="${summaryStyle}">${escapeHtml((summary || '').slice(0, 40))}</div>
             <div class="node-number" style="${numberStyle}">${escapeHtml(number)}</div>
             <hr class="node-divider" />
-            <div class="node-hint" style="${hintStyle}">双击进入子页面 →</div>
+            <div class="node-footer">
+                <div class="node-status node-status-left">${lockMark}</div>
+                <div class="node-hint" style="${hintStyle}">双击进入子页面 →</div>
+                <div class="node-status node-status-right">${refMark}</div>
+            </div>
             ${childCount > 0 ? `<div class="node-childcount" title="包含 ${childCount} 个子词条">🧩 ${childCount} 个子词条</div>` : ''}
             <div class="node-actions">
                 <button class="edit-btn" title="编辑">✎</button>
@@ -2125,10 +2169,11 @@ function renderCanvas() {
         nodeFrag.appendChild(el);
     });
     canvas.appendChild(nodeFrag);
-    // ===== 渲染后：导入词条按实际尺寸排列（此时 DOM 已创建，可实测宽高，按上一个词条真实尺寸流式排列）=====
-    const layoutKids = currentProject.nodes.filter(n => n.parentId === displayParentId && n.parentId !== '__root__' && n.needsLayout);
+    // ===== 渲染后：需要首次落位的词条按实际尺寸排列（此时 DOM 已创建，可实测宽高）=====
+    const canvasKids = currentProject.nodes.filter(n => n.parentId === displayParentId && n.parentId !== '__root__');
+    const layoutKids = canvasKids.filter(n => n.needsLayout);
     if (layoutKids.length > 0) {
-        const others = currentProject.nodes.filter(n => n.parentId === displayParentId && n.parentId !== '__root__' && !n.needsLayout);
+        const others = canvasKids.filter(n => !n.needsLayout);
         const occupied = others.map(o => {
             const el = document.querySelector(`.node[data-id="${o.id}"]`);
             return { x: o.x, y: o.y, w: el ? el.offsetWidth : 160, h: el ? el.offsetHeight : 100 };
@@ -2243,10 +2288,10 @@ function confirmDeleteNode(node) {
 
 // ---------- 删除节点（进入词条回收站）----------
 function deleteNode(nodeId) {
-    pushUndo();
     const node = currentProject.nodes.find(n => n.id === nodeId);
     if (!node) return;
     if (node.isRoot) { showToast('不能删除根词条'); return; }
+    pushUndo('删除词条');
     // 递归收集子节点
     const toDelete = new Set();
     function collect(id) {
@@ -2254,13 +2299,9 @@ function deleteNode(nodeId) {
         currentProject.nodes.filter(n => n.parentId === id).forEach(c => collect(c.id));
     }
     collect(nodeId);
-    // 移入回收站
-    toDelete.forEach(id => {
-        const n = currentProject.nodes.find(x => x.id === id);
-        if (n) {
-            currentProject.trash.push({ ...n, deletedAt: Date.now() });
-        }
-    });
+    // 回收站只记“用户明确删除的根项”，整棵子树嵌在 trashedChildren 里；
+    // 恢复时整棵树一起回来，但不会把每个子孙都单独列到回收站。
+    currentProject.trash.push({ ...snapshotNodeTreeForTrash(node), deletedAt: Date.now(), trashStandalone: true });
     // 删除节点及连接
     currentProject.nodes = currentProject.nodes.filter(n => !toDelete.has(n.id));
     currentProject.connections = currentProject.connections.filter(c => !toDelete.has(c.from) && !toDelete.has(c.to));
@@ -2275,7 +2316,7 @@ function deleteNode(nodeId) {
 
 // ---------- 多选删除 ----------
 function deleteSelectedNodes() {
-    pushUndo();
+    pushUndo('删除选中词条');
     const toDelete = new Set(selectedIds);
     // 递归收集子节点
     function collect(id) {
@@ -2287,21 +2328,21 @@ function deleteSelectedNodes() {
         });
     }
     Array.from(toDelete).forEach(id => collect(id));
-    toDelete.forEach(id => {
-        const n = currentProject.nodes.find(x => x.id === id);
-        if (n) {
-            currentProject.trash.push({ ...n, deletedAt: Date.now() });
-        }
+    const trashTime = Date.now();
+    const trashRoots = currentProject.nodes.filter(n => toDelete.has(n.id) && !toDelete.has(n.parentId));
+    trashRoots.forEach((n, idx) => {
+        currentProject.trash.push({ ...snapshotNodeTreeForTrash(n), deletedAt: trashTime + idx, trashStandalone: true });
     });
     currentProject.nodes = currentProject.nodes.filter(n => !toDelete.has(n.id));
     currentProject.connections = currentProject.connections.filter(c => !toDelete.has(c.from) && !toDelete.has(c.to));
     if (toDelete.has(currentContextId)) {
         currentContextId = rootNodeId;
         currentSelectedId = rootNodeId;
-    }
+    } else if (toDelete.has(currentSelectedId)) currentSelectedId = currentContextId || rootNodeId;
     selectedIds.clear();
     renderAll();
-    showToast(`已删除 ${toDelete.size} 个词条`);
+    const descCount = toDelete.size - trashRoots.length;
+    showToast(`已删除 ${trashRoots.length} 个词条${descCount > 0 ? `（连同 ${descCount} 个子/孙词条）` : ''}`);
 }
 
 // 删除所有选中词条（带确认弹窗）
@@ -2526,7 +2567,6 @@ function openBatchRenameModal() {
         const tpl = input.value.trim();
         if (!tpl) { showToast('请输入名称或模板'); return; }
         const start = getStart();
-        pushUndo();
         list.forEach((n, i) => { n.title = buildRenamedTitle(tpl, i + 1, start); });
         closeModal();
         renderAll();
@@ -2573,7 +2613,6 @@ function openBatchEditModal() {
         const title = document.getElementById('batchEditTitle').value.trim();
         const summary = document.getElementById('batchEditSummary').value.trim();
         const content = document.getElementById('batchEditContent').value;
-        pushUndo();
         currentProject.nodes.forEach(n => {
             if (!selectedIds.has(n.id)) return;
             const src = getNodeSource(n);
@@ -3119,10 +3158,19 @@ function setDetailWidth(w) {
     document.addEventListener('mouseup', endResize);
 })();
 
+// 文字没变就不重写 contenteditable DOM：避免 renderAll 重写 DOM、打断光标或原生浏览器编辑历史。
+function setDetailFieldText(el, text) {
+    if (el && el.textContent !== text) el.textContent = text;
+}
+
 function renderDetailPanel() {
     const detailScrollBox = detailBody.parentElement;  // 详情页滚动容器
     // 切换了详情词条：自动清空残留的搜索关键词与高亮，避免串词条
     if (lastDetailSelectedId !== currentSelectedId) {
+        // 换详情词条：各字段的独立历史按 节点:字段 存；默认模式清掉，模式 B 继续保留。
+        detailCompositionKey = null;
+        detailCompositionBaselineRecorded = false;
+        if (!preserveUndoHistory) clearNativeDetailHistory();
         // 保存上一个词条的滚动位置，准备恢复当前词条的滚动位置
         if (lastDetailSelectedId && detailScrollBox) {
             detailScrollMap.set(lastDetailSelectedId, detailScrollBox.scrollTop);
@@ -3141,35 +3189,35 @@ function renderDetailPanel() {
     // 应用详情页背景（独立于画布背景）
     applyDetailBg();
     if (!currentSelectedId) {
-        detailTitle.textContent = '未命名';
+        setDetailFieldText(detailTitle, '未命名');
         detailNumber.textContent = '0';
-        detailSummary.textContent = '';
-        detailBody.textContent = '';
+        setDetailFieldText(detailSummary, '');
+        setDetailFieldText(detailBody, '');
         updateDetailWordCount();
         return;
     }
 
     const node = currentProject.nodes.find(n => n.id === currentSelectedId);
     if (!node) {
-        detailTitle.textContent = '未命名';
+        setDetailFieldText(detailTitle, '未命名');
         detailNumber.textContent = '0';
-        detailSummary.textContent = '';
-        detailBody.textContent = '';
+        setDetailFieldText(detailSummary, '');
+        setDetailFieldText(detailBody, '');
         updateDetailWordCount();
         return;
     }
     const source = getNodeSource(node);
     const isRef = isRefNode(node);
-    detailTitle.textContent = source ? (source.title || '未命名') : (node.title || '未命名');
+    setDetailFieldText(detailTitle, source ? (source.title || '未命名') : (node.title || '未命名'));
     detailNumber.textContent = node.number || '0';
-    detailSummary.textContent = source ? (source.summary || '') : (node.summary || '');
-    detailBody.textContent = source ? (source.content || '') : (node.content || '');
+    setDetailFieldText(detailSummary, source ? (source.summary || '') : (node.summary || ''));
+    setDetailFieldText(detailBody, source ? (source.content || '') : (node.content || ''));
     // 兼容旧版本 bug：placeholder 提示文字曾被误写入内容，加载时自动清除
-    if (detailSummary.textContent.trim() === '一句话摘要…') detailSummary.textContent = '';
-    if (detailBody.textContent.trim() === '正文内容…') detailBody.textContent = '';
+    if (detailSummary.textContent.trim() === '一句话摘要…') setDetailFieldText(detailSummary, '');
+    if (detailBody.textContent.trim() === '正文内容…') setDetailFieldText(detailBody, '');
     // 引用词条在详情页不显示标记（仅画布卡片上用 🔗 标识）
     if (isRef) {
-        detailTitle.textContent = detailTitle.textContent.replace(/^🔗\s*/, '');
+        setDetailFieldText(detailTitle, detailTitle.textContent.replace(/^🔗\s*/, ''));
     }
     // 恢复 placeholder 效果（灰色可消除文字：不点击时显示，点击输入时消失）
     // 应用详情文字颜色：手动设置优先；未设置时夜间模式自动变白
@@ -3219,7 +3267,243 @@ function refreshPlaceholder(el, placeholderText) {
 
 
 // ---------- 详情编辑（不重建 DOM，修复卡死问题）----------
+// Chromium 的原生 undo 是“整个 document 共用一条栈”，在同一页面多个 contenteditable 之间会跨字段连续撤。
+// 为满足标题/摘要/正文严格互不影响，详情三字段改用轻量的每字段独立历史（HTML + 光标），
+// 只保存当前字段自己的步骤；完全不进画布 undoStack。编辑词条弹窗维持浏览器原生行为。
+// “页面切换时保留撤回历史”：默认关（模式 A）：进入详情清画布历史，离开详情清文字历史；
+// 开启（模式 B）：详情各字段历史按 节点+字段 保留，画布也各自保留，两边互不调用。
+let preserveUndoHistory = (() => {
+    try { return localStorage.getItem('novel-tool-preserve-undo-history') === '1'; }
+    catch (e) { return false; }
+})();
+function setPreserveUndoHistory(v) {
+    preserveUndoHistory = !!v;
+    try { localStorage.setItem('novel-tool-preserve-undo-history', preserveUndoHistory ? '1' : '0'); } catch (e) {}
+    if (!preserveUndoHistory) { clearCanvasHistory(); clearNativeDetailHistory(); }
+}
+const detailHistoryStacks = new Map();   // key = nodeId:field -> { undo:[], redo:[] }
+let detailCompositionKey = null;         // 输入法组合期间：整段拼音组合只记一个撤销步骤
+let detailCompositionBaselineRecorded = false;
+let detailCompositionSeq = 0;            // 防止上一段 compositionend 的延时清理误清掉紧接着的新组合
+let suppressDetailHistoryBeforeInput = false; // 程序化粘贴/拖入/替换已手动记快照，忽略随之而来的 beforeinput
+const DETAIL_HISTORY_MAX = 200;          // 每次输入都记一步后，需要比旧的“整段编辑一步”保留更多历史
+
+// 清空详情文字历史（绝不改当前文字/数据）。
+function clearNativeDetailHistory() {
+    detailHistoryStacks.clear();
+    detailCompositionKey = null;
+    detailCompositionBaselineRecorded = false;
+    detailCompositionSeq++;
+}
+// 文字原生撤回/重做后，浏览器自己放好了光标；这里只需保证对应字段滚到可视区域。
+function ensureDetailFieldVisible(el) {
+    if (!el || !el.isConnected) return;
+    requestAnimationFrame(() => { try { el.scrollIntoView({ block: 'nearest' }); } catch (e) {} });
+}
+function onDetailEditableFocus() {
+    // 默认模式：从画布进入详情，清空画布撤回/重做历史（绝不改数据）。
+    if (!preserveUndoHistory) clearCanvasHistory();
+}
+function onDetailEditableBlur() {
+    detailCompositionKey = null;
+    detailCompositionBaselineRecorded = false;
+    detailCompositionSeq++;
+    setTimeout(() => {
+        const active = document.activeElement;
+        if (detailEditHost(active)) return;                  // 同一详情的字段间切换，各字段自己的历史留在 Map 里
+        if (detailPanel && active && detailPanel.contains(active)) return; // 查找栏等详情内控件不算离开页面
+        if (!preserveUndoHistory) clearNativeDetailHistory();
+    }, 0);
+}
+
+function detailFieldName(el) {
+    return el === detailTitle ? 'title' : el === detailSummary ? 'summary' : el === detailBody ? 'body' : null;
+}
+function detailFieldElement(field) {
+    return field === 'title' ? detailTitle : field === 'summary' ? detailSummary : field === 'body' ? detailBody : null;
+}
+function detailHistoryRecord(el, create) {
+    const field = detailFieldName(el);
+    if (!field) return null;
+    const key = currentSelectedId + ':' + field;
+    let record = detailHistoryStacks.get(key);
+    if (!record) {
+        if (create === false) return null;
+        record = { undo: [], redo: [] };
+        detailHistoryStacks.set(key, record);
+    }
+    return { key, record };
+}
+
+// 把字段当前光标/选区换算成含 <br>/换行的逻辑起止偏移，供撤销后恢复。
+function detailSelectionOffsets(el) {
+    if (!el) return null;
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) return null;
+    const tm = detailTextMapFor(el);
+    const boundaryOffset = (container, offset) => {
+        if (container.nodeType === 3) {
+            let last = -1;
+            for (let i = 0; i < tm.map.length; i++) {
+                const m = tm.map[i];
+                if (m && m.node === container) {
+                    if (m.offset === offset) return i;
+                    last = i;
+                }
+            }
+            return last >= 0 ? last + 1 : 0;
+        }
+        const probe = document.createRange();
+        probe.setStart(container, offset);
+        probe.collapse(true);
+        for (let i = 0; i < tm.map.length; i++) {
+            const m = tm.map[i];
+            if (!m) continue;
+            const r = document.createRange();
+            r.setStart(m.node, m.offset);
+            r.collapse(true);
+            if (probe.compareBoundaryPoints(Range.START_TO_START, r) <= 0) return i;
+        }
+        return tm.text.length;
+    };
+    let start = Math.max(0, boundaryOffset(range.startContainer, range.startOffset));
+    let end = Math.max(0, boundaryOffset(range.endContainer, range.endOffset));
+    if (end < start) { const t = start; start = end; end = t; }
+    return { start, end };
+}
+
+function restoreDetailSelection(el, pos) {
+    if (!el || !pos) return;
+    if (document.activeElement !== el) el.focus({ preventScroll: true });
+    const sel = window.getSelection();
+    const tm = detailTextMapFor(el);
+    const boundaryPoint = (offset) => {
+        const i = Math.max(0, Math.min(offset, tm.text.length));
+        if (i < tm.map.length) {
+            for (let k = i; k < tm.map.length; k++) {
+                const m = tm.map[k];
+                if (m) return { node: m.node, offset: m.offset };
+            }
+        }
+        for (let k = Math.min(i, tm.map.length) - 1; k >= 0; k--) {
+            const m = tm.map[k];
+            if (m) return { node: m.node, offset: Math.min(m.offset + 1, m.node.nodeValue.length) };
+        }
+        return { node: el, offset: 0 };
+    };
+    try {
+        const a = boundaryPoint(pos.start);
+        const b = boundaryPoint(pos.end);
+        const range = document.createRange();
+        range.setStart(a.node, a.offset);
+        range.setEnd(b.node, b.offset);
+        sel.removeAllRanges();
+        sel.addRange(range);
+    } catch (e) { /* 字段为空或刚重画：光标尽力恢复，不阻断撤销 */ }
+}
+
+function captureDetailHistoryEntry(el) {
+    return { html: el.innerHTML, sel: detailSelectionOffsets(el) };
+}
+
+// 每次真实的 insertText/删除等 beforeinput 前记一份基线：撤销时按打字顺序先退最后输入的字/词块。
+// 输入法组合（insertCompositionText）期间整段拼音只记一次基线，避免撤销落到未上屏的拼音中间态。
+function beginDetailHistoryEdit(el, e) {
+    const h = detailHistoryRecord(el);   // 首次编辑才创建该字段的历史桶
+    if (!h) return;
+    const composing = !!(e && (e.isComposing || e.inputType === 'insertCompositionText'));
+    if (composing) {
+        if (detailCompositionKey !== h.key) {
+            detailCompositionKey = h.key;
+            detailCompositionBaselineRecorded = false;
+        }
+        if (detailCompositionBaselineRecorded) return;   // 同一次输入法组合的多次更新只记基线一次
+        detailCompositionBaselineRecorded = true;
+    } else if (detailCompositionKey === h.key) {
+        // 出现非组合输入，说明上一段组合实际已结束（即使 compositionend 没按预期到达）。
+        detailCompositionKey = null;
+        detailCompositionBaselineRecorded = false;
+    }
+    h.record.undo.push(captureDetailHistoryEntry(el));
+    if (h.record.undo.length > DETAIL_HISTORY_MAX) h.record.undo.shift();
+    h.record.redo.length = 0;   // 该字段有新编辑，只清这个字段的重做
+}
+
+function stepDetailFieldHistory(el, redo) {
+    const h = detailHistoryRecord(el, false);   // 只看已有历史，不为空栈凭空建桶
+    if (!h) { showToast(redo ? '当前字段没有可重做的文字修改' : '当前字段没有可撤回的文字修改', 1500); return; }
+    const source = redo ? h.record.redo : h.record.undo;
+    const target = redo ? h.record.undo : h.record.redo;
+    if (!source.length) { showToast(redo ? '当前字段没有可重做的文字修改' : '当前字段没有可撤回的文字修改', 1500); return; }
+    const cur = captureDetailHistoryEntry(el);
+    let snap = source.pop();
+    // 输入法提交时浏览器可能额外补一条“原样”的 beforeinput 基线；撤销时跳过和现状完全相同的快照，
+    // 避免用户按了 Ctrl+Z 看起来什么也没发生（需要多按一次）。
+    while (snap && snap.html === cur.html && source.length) snap = source.pop();
+    if (!snap || snap.html === cur.html) {
+        if (snap) source.push(snap);
+        showToast(redo ? '当前字段没有可重做的文字修改' : '当前字段没有可撤回的文字修改', 1500);
+        return;
+    }
+    target.push(cur);
+    if (target.length > DETAIL_HISTORY_MAX) target.shift();
+    detailCompositionKey = null;
+    detailCompositionBaselineRecorded = false;
+    detailCompositionSeq++;
+    el.innerHTML = snap.html;
+    restoreDetailSelection(el, snap.sel);
+    // 用 input 事件走现有同步链（节点数据、画布卡片、自动保存、占位提示），但不触发 beforeinput 记录。
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    ensureDetailFieldVisible(el);
+    showToast(redo ? '已重做文字修改' : '已撤回文字修改', 1300);
+}
+
+// 真实输入有时不按规范先发 compositionend：只要最终 input 是非组合态，就立即结束这段组合，
+// 让下一次输入重新记基线（不需要等到失焦）。此监听只加一次，不随详情重画叠加。
+[detailTitle, detailSummary, detailBody].forEach(el => {
+    if (!el) return;
+    el.addEventListener('input', (e) => {
+        if (e.isComposing) return;
+        const key = currentSelectedId + ':' + detailFieldName(el);
+        if (detailCompositionKey === key) {
+            detailCompositionKey = null;
+            detailCompositionBaselineRecorded = false;
+        }
+    });
+    // 用 addEventListener 而不是 oncompositionstart/oncompositionend 属性：实测在 Electron/Chromium
+    // 里后者没有替我们接管组合事件，导致记录过一次基线后永远不再分组（连续中文字全成一步）。
+    el.addEventListener('compositionstart', () => {
+        detailCompositionKey = currentSelectedId + ':' + detailFieldName(el);
+        detailCompositionBaselineRecorded = false;
+        detailCompositionSeq++;
+    });
+    el.addEventListener('compositionend', () => {
+        const key = currentSelectedId + ':' + detailFieldName(el);
+        const seq = detailCompositionSeq;
+        // 让最后那条 input/beforeinput 先按同一组合收尾，再结束本次组合。
+        setTimeout(() => {
+            if (seq === detailCompositionSeq && detailCompositionKey === key) {
+                detailCompositionKey = null;
+                detailCompositionBaselineRecorded = false;
+            }
+        }, 0);
+    });
+});
+
 function bindDetailEdits(node) {
+    // 绑定数据同步、焦点/失焦时的区域历史切换，以及每字段独立历史的 beforeinput 基线。
+    [detailTitle, detailSummary, detailBody].forEach(el => {
+        if (!el) return;
+        el.onfocus = onDetailEditableFocus;
+        el.onblur = onDetailEditableBlur;
+        el.onbeforeinput = (e) => {
+            if (suppressDetailHistoryBeforeInput) return;
+            if (e.inputType && e.inputType.indexOf('history') === 0) return;  // 浏览器历史命令不记新步骤
+            beginDetailHistoryEdit(el, e);
+        };
+    });
     // 标题编辑
     detailTitle.oninput = () => {
         const source = getNodeSource(node);
@@ -3241,13 +3525,23 @@ function bindDetailEdits(node) {
     const pastePlain = (el) => (e) => {
         e.preventDefault();
         const raw = (e.clipboardData || window.clipboardData).getData('text/plain') || '';
+        if (!raw) return;
         const clean = raw.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n');
         const html = clean.split('\n').map(line => escapeHtml(line)).join('<br>');
-        document.execCommand('insertHTML', false, html);
-        if (el) el.dispatchEvent(new Event('input'));
+        // 程序化的 execCommand 不一定发 beforeinput，必须自己在写入前记这份快照；
+        // 来源是同字段/别的字段/外部软件都一样，不依赖浏览器原生栈。
+        beginDetailHistoryEdit(el, { isComposing: false, inputType: 'insertFromPaste' });
+        suppressDetailHistoryBeforeInput = true;
+        try {
+            document.execCommand('insertHTML', false, html);
+            if (el) el.dispatchEvent(new Event('input'));
+        } finally {
+            suppressDetailHistoryBeforeInput = false;
+        }
     };
     detailBody.onpaste = pastePlain(detailBody);
     detailSummary.onpaste = pastePlain(detailSummary);
+    detailTitle.onpaste = pastePlain(detailTitle);
     // 摘要编辑
     detailSummary.oninput = () => {
         const source = getNodeSource(node);
@@ -3344,7 +3638,7 @@ function clearFindHighlights() {
 // 把正文序列化成"一份权威文本"，并记录每个字符对应到哪个文本节点/哪个位置。
 // 搜索、高亮、回车上下、替换全部走这一份基准 —— 不再出现"整串偏移套在单个文本节点上"的错位，
 // 也不需要为了搜索去重写 DOM（所以打字不会丢光标）。
-function detailTextMap() {
+function detailTextMapFor(rootEl) {
     const map = [];      // map[i] = { node, offset }；合成出来的换行记 null
     let text = '';
     const isBlockEl = (el) => {
@@ -3369,10 +3663,14 @@ function detailTextMap() {
             }
         });
     };
-    walk(detailBody);
+    walk(rootEl || detailBody);
     // 结尾多出来的合成换行去掉（对齐 innerText：最后一块后面没有换行）
     while (map.length && map[map.length - 1] === null) { map.pop(); text = text.slice(0, -1); }
     return { text: text, map: map };
+}
+
+function detailTextMap() {
+    return detailTextMapFor(detailBody);
 }
 
 // 整串偏移 → 真实 DOM Range（落在合成换行上就吸附到最近的真实字符）
@@ -3491,17 +3789,28 @@ function commitDetailBodyText() {
     updateDetailWordCount();  // 替换等非输入操作后同步字数
 }
 
+// 查找替换也走浏览器的编辑命令，这样替换结果会触发本字段的编辑记录，可进入该字段独立撤销历史。
+function replaceRangeWithNativeCommand(r, text) {
+    if (!r) return false;
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+    const html = String(text || '').split('\n').map(line => escapeHtml(line)).join('<br>');
+    return document.execCommand('insertHTML', false, html);
+}
+
 function replaceCurrent() {
     if (!findQuery || findIndex < 0) return;
     const m = findMatches[findIndex];
     const r = rangeFromOffsets(m.start, m.end);
     if (!r) { showToast('替换位置失效，重新搜索一下', 2000); return; }
-    pushUndo('查找替换');
     const rep = detailReplaceInput.value;
+    beginDetailHistoryEdit(detailBody, { isComposing: false, inputType: 'insertReplacementText' });
+    suppressDetailHistoryBeforeInput = true;
     try {
-        r.deleteContents();
-        if (rep) r.insertNode(document.createTextNode(rep));
+        if (!replaceRangeWithNativeCommand(r, rep)) throw new Error('浏览器未接受替换命令');
     } catch (e) { showToast('替换失败：' + e.message, 2200); return; }
+    finally { suppressDetailHistoryBeforeInput = false; }
     detailBody.normalize();          // 合并相邻文本节点，避免碎片越攒越多
     commitDetailBodyText();
     doFind();
@@ -3510,19 +3819,20 @@ function replaceCurrent() {
 
 function replaceAll() {
     if (!findQuery) return;
-    pushUndo('查找替换');
+    if (!findMatches.length) { showToast('没有可替换的内容', 1800); return; }
     const rep = detailReplaceInput.value;
+    beginDetailHistoryEdit(detailBody, { isComposing: false, inputType: 'insertReplacementText' });
+    suppressDetailHistoryBeforeInput = true;
     let done = 0;
     // 从后往前替换：前面的改动不会影响后面的偏移
     for (let i = findMatches.length - 1; i >= 0; i--) {
         const r = rangeFromOffsets(findMatches[i].start, findMatches[i].end);
         if (!r) continue;
         try {
-            r.deleteContents();
-            if (rep) r.insertNode(document.createTextNode(rep));
-            done++;
+            if (replaceRangeWithNativeCommand(r, rep)) done++;
         } catch (e) {}
     }
+    suppressDetailHistoryBeforeInput = false;
     if (!done) { showToast('没有可替换的内容', 1800); return; }
     detailBody.normalize();
     commitDetailBodyText();
@@ -3583,11 +3893,139 @@ detailReplaceAll.addEventListener('click', replaceAll);
 // 词条回收站
 // ============================================================
 
+// 删除父词条时把整棵子树装进这一个回收站条目的 trashedChildren（子孙不再单独占行）。
+function snapshotNodeTreeForTrash(node) {
+    const copy = JSON.parse(JSON.stringify(node));
+    delete copy.deletedAt;
+    delete copy.trashedChildren;
+    delete copy.trashStandalone;
+    const children = currentProject.nodes.filter(n => n.parentId === node.id && n.parentId !== '__root__');
+    if (children.length) copy.trashedChildren = children.map(snapshotNodeTreeForTrash);
+    return copy;
+}
+
+// 新版每次明确删除都是独立记录（trashStandalone），即使父词条后来也被删，子项仍单独列。
+// 仅旧版无标记的扁平条目沿用兼容：若其父/祖辈条目也在回收站里，就归到那棵树下不单列。
+function getVisibleTrashRoots() {
+    const trash = currentProject.trash || [];
+    const byId = new Map(trash.map(i => [i.id, i]));
+    return trash.filter(item => {
+        if (item.trashStandalone) return true;
+        const seen = new Set([item.id]);
+        let p = item.parentId;
+        while (p && p !== '__root__' && !seen.has(p)) {
+            if (byId.has(p)) return false;
+            const parent = byId.get(p);
+            if (!parent) break;
+            seen.add(p);
+            p = parent.parentId;
+        }
+        return true;
+    }).sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
+}
+
+// 旧版同一批删除的子词条是独立条目（parentId 指向上层）；把它们沿树收集出来，恢复时一并还原。
+function getTrashDescendantEntries(rootId) {
+    const trash = currentProject.trash || [];
+    const ids = new Set([rootId]);
+    const out = [];
+    let changed = true;
+    while (changed) {
+        changed = false;
+        trash.forEach(item => {
+            if (item.trashStandalone) return;   // 新版独立删除记录不能被父项吞并
+            if (!ids.has(item.id) && ids.has(item.parentId)) {
+                ids.add(item.id);
+                out.push(item);
+                changed = true;
+            }
+        });
+    }
+    return out;   // 父级条目一定排在它的子孙前
+}
+
+// 展开一条记录里的嵌套子树（父在前、子在后），并剥掉只属于回收站的字段。
+function expandTrashedTree(entry) {
+    const out = [];
+    const walk = (item) => {
+        const node = JSON.parse(JSON.stringify(item));
+        delete node.deletedAt;
+        const nested = node.trashedChildren || [];
+        delete node.trashedChildren;
+        out.push(node);
+        nested.forEach(walk);
+    };
+    walk(entry);
+    return out;
+}
+
+function countNestedTrashedNodes(item) {
+    return (item.trashedChildren || []).reduce((sum, c) => sum + 1 + countNestedTrashedNodes(c), 0);
+}
+
+// 恢复回收站里的一个根条目：连同本次删除记录的嵌套子树；旧版残留的扁平子条目才一并恢复。
+// 新版独立记录若父词条不在书里，返回 blockedBy，等待用户先恢复父词条（不擅自改挂到根）。
+function restoreTrashRoot(rootId) {
+    const trash = currentProject.trash || [];
+    const root = trash.find(i => i.id === rootId);
+    if (!root) return { count: 0 };
+    const parentState = trashEntryParentState(root);
+    if (parentState !== 'ok') return { count: 0, blockedBy: root.parentId, parentState };
+    const extraEntries = getTrashDescendantEntries(rootId);
+    const groupIds = new Set([rootId, ...extraEntries.map(e => e.id)]);
+    let restoredCount = 0;
+    [root, ...extraEntries].forEach(entry => {
+        expandTrashedTree(entry).forEach((restored, idx) => {
+            if (currentProject.nodes.some(n => n.id === restored.id)) return;
+            // 只给独立根项找父级；嵌套子项紧跟在它的父项后恢复，父级一定已在节点表里。
+            if (idx === 0 && !currentProject.nodes.some(n => n.id === restored.parentId)) restored.parentId = rootNodeId;
+            currentProject.nodes.push(restored);
+            restoredCount++;
+        });
+    });
+    currentProject.trash = trash.filter(e => !groupIds.has(e.id));
+    groupIds.forEach(id => trashSelectedIds.delete(id));
+    return { count: restoredCount };
+}
+
+function collectTrashTreeIds(entry, out) {
+    if (!entry) return;
+    out.add(entry.id);
+    (entry.trashedChildren || []).forEach(c => collectTrashTreeIds(c, out));
+}
+
+function removeTrashRoots(rootIds) {
+    const trash = currentProject.trash || [];
+    const removeIds = new Set(rootIds);
+    // 仅旧版扁平条目需要连带隐藏子项；新版独立记录各删各的。
+    rootIds.forEach(id => {
+        const entry = trash.find(e => e.id === id);
+        if (entry && !entry.trashStandalone) getTrashDescendantEntries(id).forEach(e => removeIds.add(e.id));
+    });
+    const removedEntries = trash.filter(e => removeIds.has(e.id));
+    const deletedNodeIds = new Set();
+    removedEntries.forEach(e => collectTrashTreeIds(e, deletedNodeIds));
+    currentProject.trash = trash.filter(e => !removeIds.has(e.id));
+    removeIds.forEach(id => trashSelectedIds.delete(id));
+    // 彻底删除后，历史快照里不能再把它复活；相关旧步骤也会在撤回时被跳过。
+    invalidateHistoryForPermanentlyDeleted(deletedNodeIds);
+}
+
+// 新版独立记录：父词条不在书里（还在回收站或已彻底删除）时，孤儿子项不能单独恢复/挂到根上。
+function trashEntryParentState(item) {
+    if (!item || !item.trashStandalone || !item.parentId || item.parentId === rootNodeId) return 'ok';
+    if (currentProject.nodes.some(n => n.id === item.parentId)) return 'ok';
+    if ((currentProject.trash || []).some(e => e.id === item.parentId)) return 'need-parent';
+    return 'missing-parent';
+}
+
 function renderTrashList() {
     if (!trashList) return;
     trashList.innerHTML = '';
-    // 最后删除的排最上面，最早删除的排最下面
-    const items = (currentProject.trash || []).slice().sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
+    // 只显示明确删除的根条目（最后删的在最上面）；旧版里跟着父项一起删的子条目归到父项下面。
+    const items = getVisibleTrashRoots();
+    const visibleIds = new Set(items.map(i => i.id));
+    Array.from(trashSelectedIds).forEach(id => { if (!visibleIds.has(id)) trashSelectedIds.delete(id); });
     if (items.length === 0) {
         trashList.innerHTML = '<div style="padding:20px; text-align:center; color:var(--text-secondary);">回收站为空</div>';
         return;
@@ -3597,11 +4035,22 @@ function renderTrashList() {
         row.className = 'trash-item';
         const isChecked = trashSelectedIds.has(item.id);
         if (isChecked) row.classList.add('selected');
+        const oldHiddenCount = getTrashDescendantEntries(item.id).reduce((n, e) => n + 1 + countNestedTrashedNodes(e), 0);
+        const childCount = countNestedTrashedNodes(item) + oldHiddenCount;
+        const parentState = trashEntryParentState(item);
+        // 标题最多显示 12 个字，子/孙数量单独占位不被省略号吃掉；完整标题悬停可见。
+        const fullTitle = item.title || '未命名';
+        const titleChars = Array.from(fullTitle);
+        const shortTitle = titleChars.slice(0, 12).join('') + (titleChars.length > 12 ? '…' : '');
+        // 只统计被删父项的后代（不含父项自身）。数量极大时收紧为“99+”，
+        // 不再随位数增长撑宽整行；精确数量放悬停提示。
+        const exactCountText = `含 ${childCount} 个子孙词条（不含父词条）`;
+        const countText = childCount > 99 ? '99+' : `含 ${childCount} 个子孙词条`;
         row.innerHTML = `
             <input type="checkbox" ${isChecked ? 'checked' : ''} data-id="${item.id}" />
-            <span class="trash-title">${escapeHtml(item.title || '未命名')}</span>
+            <span class="trash-title" title="${escapeHtml(fullTitle)}"><span class="trash-title-text">${escapeHtml(shortTitle)}</span>${childCount > 0 ? `<span class="trash-count" title="${escapeHtml(exactCountText)}">（${escapeHtml(countText)}）</span>` : ''}${parentState !== 'ok' ? `<span class="trash-wait" title="${parentState === 'need-parent' ? '这个子词条先于父词条被单独删除；请先恢复它的父词条，再回来恢复它' : '父词条已彻底删除，这个子词条无法单独恢复'}">${parentState === 'need-parent' ? '需先恢复父词条' : '父词条已删除'}</span>` : ''}</span>
             <div class="trash-actions">
-                <button class="restore-btn" data-id="${item.id}" title="恢复">↻</button>
+                <button class="restore-btn" data-id="${item.id}" title="${parentState === 'ok' ? '恢复' : '需先恢复父词条'}" ${parentState === 'ok' ? '' : 'disabled style="opacity:.35; cursor:not-allowed;"'}>↻</button>
                 <button class="delete-btn" data-id="${item.id}" title="永久删除">✕</button>
             </div>
         `;
@@ -3647,7 +4096,7 @@ function renderTrashList() {
 }
 
 function updateTrashSelectAll() {
-    const items = currentProject.trash || [];
+    const items = getVisibleTrashRoots();
     const allChecked = items.length > 0 && items.every(i => trashSelectedIds.has(i.id));
     const cb = ensureTrashCheckbox();
     if (cb) cb.checked = allChecked;
@@ -3658,20 +4107,16 @@ function restoreTrashItem(id) {
     const idx = currentProject.trash.findIndex(i => i.id === id);
     if (idx === -1) return;
     const item = currentProject.trash[idx];
+    const parentState = trashEntryParentState(item);
+    if (parentState !== 'ok') {
+        showToast(parentState === 'need-parent' ? '请先恢复它的父词条，再回来恢复这个子词条' : '父词条已被彻底删除，这个子词条无法单独恢复', 2400);
+        return;
+    }
     const doRestore = () => {
-        pushUndo();
-        const restored = { ...item };
-        delete restored.deletedAt;
-        // 如果父节点不存在，挂到根
-        if (!currentProject.nodes.find(n => n.id === restored.parentId)) {
-            restored.parentId = rootNodeId;
-        }
-        currentProject.nodes.push(restored);
-        const i2 = currentProject.trash.findIndex(i => i.id === id);
-        if (i2 !== -1) currentProject.trash.splice(i2, 1);
-        trashSelectedIds.delete(id);
+        pushUndo('恢复词条');
+        const count = restoreTrashRoot(item.id).count;
         renderAll();
-        showToast('已恢复');
+        showToast(`已恢复 ${count} 个词条${count > 1 ? '（连同其子/孙词条）' : ''}`);
     };
     // 仅当"引用它的引用词条被单独修改过"（自身有内容 = 源被删期间编辑过）时才提示
     const affected = currentProject.nodes.filter(n => n.refId === id &&
@@ -3727,8 +4172,7 @@ function permanentlyDeleteTrashItem(id) {
     `;
     openModal(html);
     document.getElementById('confirmDeleteTrashItem').addEventListener('click', () => {
-        currentProject.trash.splice(idx, 1);
-        trashSelectedIds.delete(id);
+        removeTrashRoots([id]);
         closeModal();
         renderTrashList();
         scheduleSave();
@@ -3774,8 +4218,7 @@ document.getElementById('btnEmptyTrash').addEventListener('click', () => {
     `;
     openModal(html);
     document.getElementById('confirmEmptyTrash').addEventListener('click', () => {
-        currentProject.trash = [];
-        trashSelectedIds.clear();
+        removeTrashRoots((currentProject.trash || []).map(e => e.id));
         closeModal();
         renderTrashList();
         scheduleSave();
@@ -3802,8 +4245,7 @@ document.getElementById('btnTrashDeleteSelected').addEventListener('click', () =
     `;
     openModal(html);
     document.getElementById('confirmTrashDeleteSelected').addEventListener('click', () => {
-        currentProject.trash = currentProject.trash.filter(i => !trashSelectedIds.has(i.id));
-        trashSelectedIds.clear();
+        removeTrashRoots(Array.from(trashSelectedIds));
         closeModal();
         renderTrashList();
         scheduleSave();
@@ -3812,26 +4254,29 @@ document.getElementById('btnTrashDeleteSelected').addEventListener('click', () =
     document.querySelector('.close-btn').addEventListener('click', closeModal);
 });
 
-// 词条回收站：恢复选中（批量恢复，父词条被删时子词条也一起在回收站里）
+// 词条回收站：恢复选中（新版独立记录按父子先后逐项恢复；孤儿子项暂留并提示先恢复父项）
 document.getElementById('btnTrashRestoreSelected').addEventListener('click', () => {
     if (trashSelectedIds.size === 0) { showToast('请先选择要恢复的词条'); return; }
-    const ids = currentProject.trash.filter(i => trashSelectedIds.has(i.id)).map(i => i.id);
-    ids.forEach(id => {
-        const idx = currentProject.trash.findIndex(i => i.id === id);
-        if (idx === -1) return;
-        const item = currentProject.trash[idx];
-        const restored = { ...item };
-        delete restored.deletedAt;
-        // 如果父节点不存在，挂到根
-        if (!currentProject.nodes.find(n => n.id === restored.parentId)) {
-            restored.parentId = rootNodeId;
+    const roots = getVisibleTrashRoots().filter(i => trashSelectedIds.has(i.id));
+    if (!roots.some(i => trashEntryParentState(i) === 'ok')) {
+        showToast('选中的子词条需要先恢复父词条', 2200);
+        return;
+    }
+    pushUndo('恢复选中词条');
+    let pending = roots.slice();
+    let count = 0;
+    let progressed = true;
+    while (pending.length && progressed) {
+        progressed = false;
+        for (let i = 0; i < pending.length;) {
+            if (trashEntryParentState(pending[i]) !== 'ok') { i++; continue; }
+            count += restoreTrashRoot(pending[i].id).count;
+            pending.splice(i, 1);
+            progressed = true;
         }
-        currentProject.nodes.push(restored);
-        currentProject.trash.splice(idx, 1);
-        trashSelectedIds.delete(id);
-    });
+    }
     renderAll();
-    showToast(`已恢复 ${ids.length} 个词条`);
+    showToast(`已恢复 ${count} 个词条${pending.length ? '；部分子词条需先恢复父词条' : ''}`, pending.length ? 2800 : 2000);
 });
 
 // ============================================================
@@ -4194,8 +4639,11 @@ btnAdd.addEventListener('click', () => {
         const defText = getDefaultNodeTextColor();     // 设置里的「词条默认文字颜色」
         if (defText) newNode.textColor = defText;
         currentProject.nodes.push(newNode);
+        // 新建后直接显示它的详情，用户不用再点一次画布卡片。
+        currentSelectedId = newNode.id;
         closeModal();
         renderAll();
+        revealCanvasNode(newNode.id);
         showToast(refSource ? '已创建引用词条' : '已创建词条');
     });
     document.querySelector('.close-btn').addEventListener('click', closeModal);
@@ -4312,7 +4760,9 @@ function initializeProject(opts) {
     if (!currentFilePath) return;
     const resetUi = !(opts && opts.resetUi === false);
     takeResetSnapshot('初始化这本书');
-    pushUndo('初始化这本书');
+    // 整本书级重置不属于普通画布操作：不进入 Ctrl+Z 历史；独立的“恢复重置前快照”仍保留。
+    clearCanvasHistory();
+    clearNativeDetailHistory();   // 详情三字段的文字撤回/重做也属于这本书，一并清空（不动当前文字）
     // 1) 词条样式全部清掉：文字颜色、背景图、显示方式；卡片颜色按系统配色重新分配
     // 注意：**引用别名不清** —— 那是用户手填的内容（引用词条显示成什么名字），不属于"样式"
     let genIdx = 0;
@@ -4334,6 +4784,7 @@ function initializeProject(opts) {
     delete currentProject.detailBgLink;    // 「跟随画布背景」也要清掉，不然画布一有背景详情页又跟着变
     if (resetUi) {                         // 词条默认文字颜色是**全局**设置：跟"全局设置要不要一起回默认"一起走
         setDefaultNodeTextColor('');
+        setDefaultNodeBgColor('');
         syncDefaultColorInputs();
     }
     currentProject.trash = [];          // 清空回收站（里面的词条会被永久删除）
@@ -4409,6 +4860,20 @@ function openResetModal() {
                     <div class="gs-name" style="margin-bottom:6px;">自动保存间隔</div>
                     <div id="saveIntervalGroup" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:6px;"></div>
                     <div id="autoSaveHint" style="font-size:12px; color:var(--text-secondary); margin-bottom:14px; line-height:1.6;"></div>
+                    <!-- 页面切换时保留撤回历史（默认关闭，两个区域历史互不调用） -->
+                    <div class="gs-row" style="margin-bottom:4px;">
+                        <span class="gs-name">页面切换时保留撤回历史</span>
+                        <span class="gs-ctrl">
+                            <span id="gsPreserveUndoLabel" class="gs-val"></span>
+                            <label class="switch" title="关：从画布进入详情清空画布撤回历史，回画布清空详情文字撤销历史，避免误撤；开：本次运行期间画布与详情各自保留自己的撤回/重做历史，仍互不调用">
+                                <input type="checkbox" id="gsPreserveUndoSwitch" />
+                                <span class="track"></span>
+                                <span class="knob"></span>
+                            </label>
+                            <button type="button" id="gsPreserveUndoReset" class="btn-cancel btn-mini" title="恢复成「关」">恢复默认</button>
+                        </span>
+                    </div>
+                    <div style="font-size:12px; color:var(--text-secondary); margin-bottom:14px; line-height:1.6;">关（默认）：切到画布/详情时清空离开区域的历史，数据不动；开：本次运行期间分别保留画布和文字的独立历史。详情标题/摘要/正文各自使用独立的 Ctrl+Z / Ctrl+Y，不会跨字段连撤；编辑词条弹窗保持浏览器原生输入历史。</div>
                     <!-- 主题 -->
                     <div class="gs-row" style="margin-bottom:14px;">
                         <span class="gs-name">🌙 深色模式</span>
@@ -4422,6 +4887,13 @@ function openResetModal() {
                             <button type="button" id="gsDarkReset" class="btn-cancel btn-mini">恢复默认</button>
                         </span>
                     </div>
+                    <!-- 词条默认背景色：只影响之后新建的普通词条，不重涂已有词条 -->
+                    <div class="gs-row" style="margin-bottom:6px;">
+                        <span class="gs-name">词条默认背景色</span>
+                        <span class="gs-ctrl"><button type="button" id="defaultNodeBgColorClear" class="btn-cancel btn-mini">恢复默认</button></span>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:6px;"><div id="defaultNodeBgColorPalette" style="display:flex; gap:6px; flex-wrap:wrap;"></div><input type="color" id="defaultNodeBgColor" title="选色（自定义颜色）" style="flex-shrink:0; width:34px; height:26px; border:1px solid var(--border-color); border-radius:6px; background:none; cursor:pointer;" /><input type="text" id="defaultNodeBgColorHex" class="color-hex" spellcheck="false" autocomplete="off" title="颜色值：可以直接改 / 粘贴，回车生效" style="flex-shrink:0;" /></div>
+                    <div style="font-size:12px; color:var(--text-secondary); line-height:1.6; margin-bottom:14px;">只影响设置之后新建的普通词条，已存在词条保持自己的颜色；未设置时新建词条仍用原来的随机柔和配色。复制/粘贴带过来的词条保留原样式。选深色底请同时把下方「词条默认文字颜色」设为浅色，避免深字看不清。</div>
                     <!-- 词条背景图默认显示方式 -->
                     <div class="gs-row" style="margin-bottom:6px;">
                         <span class="gs-name">词条背景图默认显示方式</span>
@@ -4579,6 +5051,28 @@ function openResetModal() {
             showToast(autoSaveEnabled ? '已开启自动保存' : '已关闭自动保存：按 Ctrl+S 或点 💾 手动保存', 2200);
         });
     }
+    // 页面切换时保留撤回历史
+    const preserveSwitch = document.getElementById('gsPreserveUndoSwitch');
+    const preserveLabel = document.getElementById('gsPreserveUndoLabel');
+    const renderPreserveRow = () => {
+        if (preserveSwitch) preserveSwitch.checked = !!preserveUndoHistory;
+        if (preserveLabel) preserveLabel.textContent = preserveUndoHistory ? '开' : '关';
+    };
+    renderPreserveRow();
+    if (preserveSwitch) {
+        preserveSwitch.addEventListener('change', () => {
+            setPreserveUndoHistory(preserveSwitch.checked);
+            renderPreserveRow();
+            renderGlobalSettingsSummary();
+            showToast(preserveUndoHistory ? '已开启：切换页面时分别保留撤回历史' : '已关闭：切换页面时清空离开区域的撤回历史', 2400);
+        });
+    }
+    bind('gsPreserveUndoReset', () => {
+        setPreserveUndoHistory(GLOBAL_SETTINGS_DEFAULT.preserveUndo);
+        renderPreserveRow();
+        renderGlobalSettingsSummary();
+        showToast('页面切换时保留撤回历史已恢复默认（关）', 2000);
+    });
     // 词条背景图显示方式（一排按钮：铺满裁切 / 完整显示 / 拉伸填充）
     const bgFitGroup = document.getElementById('nodeBgFitGroup');
     const renderBgFitGroup = () => {
@@ -4624,11 +5118,11 @@ function openResetModal() {
             if (inBookView()) { renderCanvas(); scheduleSave(); }
         });
     }
-    // 默认文字颜色：给了几个常用色块，点一下就设成它
-    const buildDefaultColorPalette = (hostId, setter, after) => {
+    // 默认文字颜色 / 默认背景色：给了几个常用色块，点一下就设成它
+    const buildDefaultColorPalette = (hostId, setter, after, colorsOverride) => {
         const host = document.getElementById(hostId);
         if (!host) return;
-        const colors = ['#1a1a2e', '#000000', '#ffffff', '#666666', '#e74c3c', '#5b7cfa'];
+        const colors = colorsOverride || ['#1a1a2e', '#000000', '#ffffff', '#666666', '#e74c3c', '#5b7cfa'];
         host.innerHTML = colors.map(c => `<button type="button" data-c="${c}" title="${c}" style="width:24px; height:24px; border-radius:6px; border:1px solid var(--border-color); background:${c}; cursor:pointer;"></button>`).join('');
         host.addEventListener('click', (e) => {
             const b = (e.target && e.target.closest) ? e.target.closest('[data-c]') : null;
@@ -4639,6 +5133,27 @@ function openResetModal() {
         });
     };
     buildDefaultColorPalette('defaultNodeTextColorPalette', setDefaultNodeTextColor, () => { if (inBookView()) { renderCanvas(); scheduleSave(); } });
+    // 词条默认背景色：只供之后新建的普通词条取色（getColor），不重涂已有词条，所以无需 renderCanvas/自动保存。
+    const defaultNodeBgEl = document.getElementById('defaultNodeBgColor');
+    const defaultNodeBgHex = document.getElementById('defaultNodeBgColorHex');
+    if (defaultNodeBgEl) {
+        defaultNodeBgEl.addEventListener('change', () => {
+            setDefaultNodeBgColor(defaultNodeBgEl.value);
+            syncDefaultColorInputs();
+        });
+        defaultNodeBgEl.addEventListener('input', () => {
+            if (defaultNodeBgHex) defaultNodeBgHex.value = defaultNodeBgEl.value;
+        });
+        bindColorHexInput(defaultNodeBgHex, defaultNodeBgEl);
+    }
+    bind('defaultNodeBgColorClear', () => {
+        setDefaultNodeBgColor('');
+        syncDefaultColorInputs();
+        showToast('词条默认背景色已恢复默认（新建词条随机柔和配色）', 2200);
+    });
+    buildDefaultColorPalette('defaultNodeBgColorPalette', setDefaultNodeBgColor, () => {
+        syncDefaultColorInputs();
+    }, ['#000000', '#ffffff', '#e8f5e9', '#e3f2fd', '#fff3e0', '#fce4ec']);
     // 粘贴位置（一排按钮：鼠标位置 / 最下方）
     const pastePosGroup = document.getElementById('pastePosGroup');
     const renderPastePosGroup = () => {
@@ -4761,8 +5276,10 @@ function openResetModal() {
             <div class="modal-body">
                 <p style="font-size:14px; line-height:1.8; margin-bottom:10px;">把「🖥️ 全局设置」里这些一次全恢复默认：</p>
                 <p style="font-size:13px; color:var(--text-secondary); line-height:1.9; padding-left:4px;">
-                    自动保存（开 · 1.5 秒）· 主题（浅色）· 词条背景图默认显示方式（铺满裁切）·<br>
-                    词条粘贴位置（鼠标位置）· 词条默认文字颜色（默认）· 详情页宽度（400px）·<br>
+                    自动保存（开 · 1.5 秒）· 主题（浅色）· 词条默认背景色（随机柔和配色）·<br>
+                    词条背景图默认显示方式（铺满裁切）·<br>
+                    词条粘贴位置（鼠标位置）· 页面切换时保留撤回历史（关）· 词条默认文字颜色（默认）·<br>
+                    详情页宽度（400px）·<br>
                     🔒 锁定裁剪框（锁定）
                 </p>
                 <p style="font-size:13px; color:var(--text-secondary); line-height:1.8; margin-top:12px;">✅ 这些是<b>对所有书生效的设置</b>，恢复默认<b>不会改动任何一本书的内容</b>。</p>
@@ -4908,7 +5425,7 @@ function openResetModal() {
                 </ul>
                 <label style="display:flex; align-items:flex-start; gap:8px; margin-top:12px; font-size:13px; line-height:1.7; cursor:pointer;">
                     <input type="checkbox" id="initResetUiChk" checked style="width:16px; height:16px; accent-color:var(--primary); margin-top:3px; flex-shrink:0;" />
-                    <span>同时把<b>全局设置</b>恢复默认（这些<b>对所有书生效</b>，不只这一本）：自动保存（开 · 1.5 秒）、主题（浅色）、词条背景图默认显示方式（铺满裁切）、粘贴位置（鼠标位置）、词条默认文字颜色、详情页宽度（400px）、🔒 锁定裁剪框（锁定）
+                    <span>同时把<b>全局设置</b>恢复默认（这些<b>对所有书生效</b>，不只这一本）：自动保存（开 · 1.5 秒）、主题（浅色）、词条默认背景色（随机柔和配色）、词条背景图默认显示方式（铺满裁切）、粘贴位置（鼠标位置）、词条默认文字颜色、详情页宽度（400px）、🔒 锁定裁剪框（锁定）
                     <span style="display:block; color:var(--text-secondary);">不想动它们就取消勾选 —— 那这次只重置这本书。以后也能随时在 ⚙️ 设置 →「🖥️ 全局设置」里单独恢复默认</span></span>
                 </label>
                 <p style="font-size:13px; color:var(--text-secondary); margin-top:12px; line-height:1.7;">✅ 不会删除正常词条。<br>执行后仍可用「恢复上次重置」还原（全局设置不在还原范围内）。<br>🧹 初始化后还会问一次：要不要顺手清理「已经没有任何书在用」的背景图（不清理也不影响使用）。</p>
@@ -6831,30 +7348,87 @@ if (colorPopupCropBtn) {
 // ============================================================
 // 复制 / 粘贴词条（支持多选 + Ctrl+C / Ctrl+V）
 // ============================================================
+// 剪贴板保存树形快照（不只是顶层列表）；剪切时另记待移除的源 ID。
 let clipboardNodes = [];
+let clipboardIsCut = false;
+
+// 同时选中父词条和后代时只复制最上层那个；其余项作为 children 递归快照。
+function getClipboardRootNodes(list) {
+    const unique = new Map();
+    (list || []).forEach(n => {
+        if (!n || !n.id || n.id === rootNodeId || n.parentId === '__root__') return;
+        unique.set(n.id, n);
+    });
+    const allById = new Map(currentProject.nodes.map(n => [n.id, n]));
+    const hasSelectedAncestor = (node) => {
+        const visited = new Set([node.id]);
+        let parent = allById.get(node.parentId);
+        while (parent && !visited.has(parent.id)) {
+            if (unique.has(parent.id)) return true;
+            visited.add(parent.id);
+            parent = allById.get(parent.parentId);
+        }
+        return false;
+    };
+    return Array.from(unique.values())
+        .filter(n => !hasSelectedAncestor(n))
+        .sort(compareNodeNumbers);
+}
+
+function snapshotNodeForClipboard(node, seen) {
+    if (!node || seen.has(node.id)) return null;   // 防御异常/循环的 parentId 数据
+    seen.add(node.id);
+    const src = getNodeSource(node) || node;
+    const children = currentProject.nodes
+        .filter(n => n.parentId === node.id && n.parentId !== '__root__')
+        .slice()
+        .sort(compareNodeNumbers)
+        .map(child => snapshotNodeForClipboard(child, seen))
+        .filter(Boolean);
+    return {
+        sourceId: node.id,   // 只供剪切定位原节点；粘贴时不会复用旧 ID
+        title: src.title || '',
+        summary: src.summary || '',
+        content: src.content || '',
+        // 样式也一起带上（卡片颜色 / 文字颜色 / 背景图片及显示方式）
+        color: node.color || getColor(),
+        textColor: node.textColor,
+        bgImage: node.bgImage,
+        bgFit: node.bgFit,
+        bgTransparent: !!node.bgTransparent,
+        children: children
+    };
+}
+
+function countClipboardTree(trees) {
+    return (trees || []).reduce((sum, item) => sum + 1 + countClipboardTree(item.children || []), 0);
+}
+
+function collectClipboardSourceIds(trees) {
+    const ids = new Set();
+    const walk = (items) => (items || []).forEach(item => {
+        if (!item || ids.has(item.sourceId)) return;
+        ids.add(item.sourceId);
+        walk(item.children || []);
+    });
+    walk(trees);
+    return ids;
+}
 
 function copyNodes(list) {
-    if (!list || list.length === 0) return;
-    // 按编号顺序进剪贴板（1、2、3…10）—— 粘贴时是照剪贴板的先后依次落位的；
-    // 以前直接用 nodes 数组的顺序（＝创建 / 导入顺序），看起来就像"随机"
-    clipboardNodes = list.slice().sort(compareNodeNumbers).map(node => {
-        const src = getNodeSource(node);
-        return {
-            title: src ? (src.title || '') : (node.title || ''),
-            summary: src ? (src.summary || '') : (node.summary || ''),
-            content: src ? (src.content || '') : (node.content || ''),
-            // 样式也一起带上（卡片颜色 / 文字颜色 / 背景图片）
-            color: node.color || getColor(),
-            textColor: node.textColor,
-            bgImage: node.bgImage
-        };
-    });
-    showToast(`已复制 ${clipboardNodes.length} 个词条${clipboardNodes.length > 1 ? '（按编号顺序）' : ''}`);
+    const roots = getClipboardRootNodes(list);
+    if (!roots.length) return;
+    cancelCutPending();   // 复制新内容 = 放弃之前的剪切
+    const seen = new Set();
+    clipboardNodes = roots.map(node => snapshotNodeForClipboard(node, seen)).filter(Boolean);
+    clipboardIsCut = false;
+    const total = countClipboardTree(clipboardNodes);
+    const descendants = total - clipboardNodes.length;
+    showToast(`已复制 ${total} 个词条${descendants > 0 ? `（含 ${descendants} 个子词条）` : ''}${clipboardNodes.length > 1 ? '（按编号顺序）' : ''}`);
 }
 
 // 右键词条复制：多选时复制全部选中，否则复制单个
 function copyNode(node) {
-    cancelCutPending();   // 复制新内容 = 放弃之前的剪切（否则粘贴时会连带把剪切的词条删掉）
     if (selectedIds.has(node.id) && selectedIds.size > 1) {
         copyNodes(currentProject.nodes.filter(n => selectedIds.has(n.id)));
     } else {
@@ -6862,12 +7436,19 @@ function copyNode(node) {
     }
 }
 
+// 复制的唯一来源：多选状态（selectedIds 非空）只认选中集合；单选画布才退回 currentSelectedId。
+// 不能把两者“或”起来：拉框/多选时 currentSelectedId 可能还停在更早复制过的源词条，
+// 以前剪切/复制就会把它也偷偷带上（用户实测：选 c 剪切却把 a/b 一起剪了）。
+function getNodeActionSelection() {
+    if (selectedIds.size > 0) {
+        return currentProject.nodes.filter(n => selectedIds.has(n.id) && n.parentId !== '__root__');
+    }
+    return currentProject.nodes.filter(n => n.id === currentSelectedId && n.parentId !== '__root__');
+}
+
 // 快捷键复制：多选优先，其次当前详情词条（不包含根词条）
 function copySelectedNodes() {
-    cancelCutPending();   // 同上：复制即放弃之前的剪切
-    const list = currentProject.nodes.filter(n =>
-        (selectedIds.has(n.id) || n.id === currentSelectedId) && n.parentId !== '__root__');
-    copyNodes(list);
+    copyNodes(getNodeActionSelection());
 }
 
 // 剪切待粘贴：像 Windows 那样先变"淡灰"而不是直接消失；
@@ -6876,6 +7457,7 @@ function cancelCutPending() {
     if (!cutPendingIds.size) return;
     cutPendingIds.clear();
     clipboardNodes = [];   // 取消剪切时剪贴板一起清空（否则它会被当成"复制"，还能再粘）
+    clipboardIsCut = false;
     renderCanvas();
 }
 function consumeCutPending() {
@@ -6886,19 +7468,25 @@ function consumeCutPending() {
     currentProject.connections = currentProject.connections.filter(c => !ids.has(c.from) && !ids.has(c.to));
     currentProject.nodes = currentProject.nodes.filter(n => !ids.has(n.id));
     if (ids.has(currentContextId)) { currentContextId = rootNodeId; currentSelectedId = rootNodeId; }
+    else if (ids.has(currentSelectedId)) currentSelectedId = rootNodeId;
 }
 
 // 剪切：内容进剪贴板 + 原词条标记为"待移动"（淡灰显示，不删除、不进回收站）
 function cutSelectedNodes() {
-    const list = currentProject.nodes.filter(n =>
-        (selectedIds.has(n.id) || n.id === currentSelectedId) && n.parentId !== '__root__');   // 根词条不参与
-    if (!list.length) { showToast('请先选中词条'); return; }
-    copyNodes(list);
+    const list = getNodeActionSelection();   // 只取当前选中的一组，不把过期的详情选中混进来
+    const roots = getClipboardRootNodes(list);
+    if (!roots.length) { showToast('请先选中词条'); return; }
     cancelCutPending();                     // 先清掉上一次的待剪切标记（恢复它们）
-    list.forEach(n => cutPendingIds.add(n.id));
+    const seen = new Set();
+    clipboardNodes = roots.map(node => snapshotNodeForClipboard(node, seen)).filter(Boolean);
+    clipboardIsCut = true;
+    const ids = collectClipboardSourceIds(clipboardNodes);
+    ids.delete(rootNodeId);
+    ids.forEach(id => cutPendingIds.add(id));   // 连同后代一起变淡，粘贴时一起移走
     selectedIds.clear();
     renderCanvas();                          // 淡灰显示
-    showToast(`已剪切 ${list.length} 个词条`, 1800);
+    const total = ids.size;
+    showToast(`已剪切 ${total} 个词条${total > clipboardNodes.length ? `（含 ${total - clipboardNodes.length} 个子词条）` : ''}`, 1800);
 }
 
 // 右键单个词条剪切：多选时剪全部，否则剪这一个
@@ -6911,46 +7499,155 @@ function cutNode(node) {
     cutSelectedNodes();
 }
 
+// 把一份词条快照挂到新父级下；顶层用给定位置，子级首次进入其画布时再按实际尺寸避让排列。
+function createPastedNodeTree(snapshot, parentId, pos, now, reuseIds) {
+    const newNode = {
+        // 剪切是“移动”，沿用原词条 ID：这样之后若它被放进某父词条又被永久删除，
+        // 墓碑能同时清洗剪切前的旧历史，不会让旧位置的同一词条被 Ctrl+Z 复活。
+        id: (reuseIds && snapshot.sourceId && !currentProject.nodes.some(n => n.id === snapshot.sourceId))
+            ? snapshot.sourceId : genId(),
+        title: snapshot.title || '',
+        summary: snapshot.summary || '',
+        content: snapshot.content || '',
+        parentId: parentId,
+        x: pos ? pos.x : 24,
+        y: pos ? pos.y : 24,
+        color: snapshot.color || getColor(),
+        textColor: snapshot.textColor,
+        bgImage: snapshot.bgImage,
+        bgFit: snapshot.bgFit,
+        bgTransparent: !!snapshot.bgTransparent,
+        lastModified: now,
+        number: '?'
+    };
+    if (!pos) newNode.needsLayout = true;   // 只标记子级；顶层已经放在鼠标处/流式空位
+    currentProject.nodes.push(newNode);
+    let count = 1;
+    (snapshot.children || []).forEach(child => {
+        count += createPastedNodeTree(child, newNode.id, null, now, reuseIds).count;
+    });
+    return { node: newNode, count: count };
+}
+
+// 多选复制/剪切的多个顶层词条粘贴到鼠标时：整组从鼠标位置起按顺序流式展开，
+// 不再“第一个在鼠标、其余都追到全画布最下方”。按实际 DOM 宽高在渲染后定位。
+function layoutPastedRootsAtPointer(roots, pointer) {
+    if (!roots || !roots.length || !pointer) return;
+    const GAP = 25;
+    const maxW = canvas.clientWidth - 24;
+    const sizes = roots.map(n => {
+        const el = document.querySelector(`.node[data-id="${n.id}"]`);
+        return { w: el ? el.offsetWidth : 160, h: el ? el.offsetHeight : 100, el };
+    });
+    // 鼠标太靠右时让首项仍完整留在画布内；其余按同一左锚点换行。
+    const startX = Math.max(0, Math.min(Math.round(pointer.x), Math.max(24, maxW - sizes[0].w)));
+    const startY = Math.max(0, Math.round(pointer.y));
+    let x = startX, y = startY, rowH = 0;
+    roots.forEach((node, idx) => {
+        const { w, h, el } = sizes[idx];
+        if (idx > 0 && x + w > maxW) { x = startX; y += rowH + GAP; rowH = 0; }
+        node.x = Math.round(x);
+        node.y = Math.round(y);
+        if (el) { el.style.left = node.x + 'px'; el.style.top = node.y + 'px'; }
+        x = node.x + w + GAP;
+        rowH = Math.max(rowH, h);
+    });
+    updateCanvasSize();
+    renderConnections();
+    scheduleSave();
+}
+
 function pasteClipboard() {
     if (clipboardNodes.length === 0) { showToast('剪贴板为空'); return; }
-    const parentId = getDisplayParentId();
+    // 先按要求记下“改动前”；真正移除剪切源和插入副本都归入这一步撤销。
+    const parentBefore = getDisplayParentId();
+    const wasCut = clipboardIsCut || cutPendingIds.size > 0;
+    const snapshots = clipboardNodes.slice();
     pushUndo('粘贴词条');
-    // 是"剪切粘贴"吗？（剪切是单次的：粘贴成功后剪贴板要清空，不能再粘第二次）
-    const wasCut = cutPendingIds.size > 0;
-    const cutCount = clipboardNodes.length;
-    consumeCutPending();   // 若刚剪切过：此刻才真正移除原词条（即"移动"完成）
-    const added = clipboardNodes.map(c => {
-        const pos = getNextNodePosition(parentId, (pastePosMode === 'mouse' && lastCanvasPointer) ? lastCanvasPointer : null);
-        const newNode = {
-            id: genId(),
-            title: c.title,
-            summary: c.summary || '',
-            content: c.content || '',
-            parentId: parentId,
-            x: pos.x,
-            y: pos.y,
-            color: c.color || getColor(),
-            textColor: c.textColor,      // 样式一起粘过来
-            bgImage: c.bgImage,
-            lastModified: Date.now(),    // 粘贴的视为最新修改 → 渲染时显示在最上层
-            number: '?'
-        };
-        currentProject.nodes.push(newNode);
-        return newNode;
+    if (wasCut) consumeCutPending();   // 若刚剪切过：此刻才真正移除原词条（即"移动"完成）
+    const parentId = currentProject.nodes.some(n => n.id === parentBefore) ? parentBefore : rootNodeId;
+    const now = Date.now();
+    const added = [];
+    let totalAdded = 0;
+    const pasteAtPointer = pastePosMode === 'mouse' && lastCanvasPointer;
+    snapshots.forEach(snapshot => {
+        // 鼠标模式：先全部按锚点创建，渲染后按真实宽高整组重排；最下方模式仍逐项排到末尾。
+        const pos = pasteAtPointer
+            ? { x: Math.max(0, Math.round(lastCanvasPointer.x)), y: Math.max(0, Math.round(lastCanvasPointer.y)) }
+            : getNextNodePosition(parentId);
+        const result = createPastedNodeTree(snapshot, parentId, pos, now, wasCut);
+        added.push(result.node);
+        totalAdded += result.count;
     });
-    if (wasCut) clipboardNodes = [];   // 剪切 = 单次（和 Windows 一致）：粘贴一次后结束
+    if (wasCut) {
+        clipboardNodes = [];   // 剪切 = 单次（和 Windows 一致）：粘贴一次后结束
+        clipboardIsCut = false;
+    }
+    if (added.length) currentSelectedId = added[0].id;   // 粘贴/移动后直接跳到新位置并显示其详情
     renderAll();
-    if (wasCut) showToast(`已移动 ${cutCount} 个词条`, 1800);
-    showToast(`已粘贴 ${added.length} 个词条`);
+    if (pasteAtPointer && added.length) layoutPastedRootsAtPointer(added, lastCanvasPointer);
+    revealCanvasNode(added[0] && added[0].id);
+    if (wasCut) showToast(`已移动 ${totalAdded} 个词条${totalAdded > added.length ? `（含 ${totalAdded - added.length} 个子词条）` : ''}`, 1800);
+    else showToast(`已粘贴 ${totalAdded} 个词条${totalAdded > added.length ? `（含 ${totalAdded - added.length} 个子词条）` : ''}`);
 }
 
 // ============================================================
-// 撤销（Ctrl+Z）：可撤回删除、移动、换色、连接等操作
+// 画布操作撤销 / 重做（与详情文字编辑完全独立）
 // ============================================================
+// 只有画布操作进入 undoStack/redoStack；详情标题/摘要/正文各用独立的每字段文字历史（见上）。
+// 画布快照只负责结构、位置、样式、连接等画布数据；应用快照时会把现存词条的最新文字叠回去，
+// 所以撤回画布操作不会把别人刚写好的标题/摘要/正文带回旧版本。
 let undoStack = [];
-function pushUndo(label) {
-    undoStack.push({
-        label: label || '',
+let redoStack = [];
+let permanentlyDeletedIds = new Set();   // 本次会话里回收站“永久删除/清空”过的词条 ID：历史快照不得把它们复活
+function clearCanvasHistory() {
+    undoStack.length = 0;
+    redoStack.length = 0;
+    permanentlyDeletedIds.clear();
+}
+
+// 把历史快照中被彻底删除的词条（含嵌套子孙/连接）剥掉。只有当前本次会话的墓碑集合有效，
+// 换书/清空历史时一起清掉；数据本身早已从 currentProject 删除。
+function sanitizeCanvasSnapshotForDeleted(snap) {
+    if (!snap || !permanentlyDeletedIds.size) return snap;
+    const ids = permanentlyDeletedIds;
+    const stripTree = (list) => (list || []).filter(n => !ids.has(n.id)).map(n => {
+        if (n.trashedChildren) n.trashedChildren = stripTree(n.trashedChildren);
+        return n;
+    });
+    snap.nodes = stripTree(snap.nodes);
+    snap.trash = stripTree(snap.trash);
+    snap.connections = (snap.connections || []).filter(c => !ids.has(c.from) && !ids.has(c.to));
+    return snap;
+}
+
+// 仅比较画布归属数据（忽略文字/最近修改时间）：用于识别“被永久删除后已无实际变化”的历史步骤。
+function canvasHistorySignature(state) {
+    const nodes = (state.nodes || []).map(n => {
+        // number 是由其余字段派生的展示编号（删掉词条后会自动重排），不属于历史是否产生实际变化的依据。
+        const { title, summary, content, lastModified, number, ...canvasFields } = n;
+        return canvasFields;
+    }).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    return JSON.stringify({
+        nodes,
+        connections: state.connections || [],
+        trash: state.trash || [],
+        canvasBg: state.canvasBg, canvasBgFit: state.canvasBgFit,
+        detailBg: state.detailBg, detailBgFit: state.detailBgFit,
+        detailBgLink: state.detailBgLink, detailTextColor: state.detailTextColor
+    });
+}
+
+// 回收站永久删除/清空时调用：把被删 ID 记为墓碑，并清洗两份历史中的旧快照。
+function invalidateHistoryForPermanentlyDeleted(ids) {
+    if (!ids || !ids.size) return;
+    ids.forEach(id => permanentlyDeletedIds.add(id));
+    undoStack.forEach(sanitizeCanvasSnapshotForDeleted);
+    redoStack.forEach(sanitizeCanvasSnapshotForDeleted);
+}
+
+function captureUndoState() {
+    return {
         nodes: JSON.parse(JSON.stringify(currentProject.nodes)),
         connections: JSON.parse(JSON.stringify(currentProject.connections)),
         trash: JSON.parse(JSON.stringify(currentProject.trash)),
@@ -6962,19 +7659,44 @@ function pushUndo(label) {
         detailBgFit: currentProject.detailBgFit,
         detailBgLink: currentProject.detailBgLink,
         detailTextColor: currentProject.detailTextColor
-    });
+    };
+}
+function pushUndo(label) {
+    // 新画布操作：清掉重做分支，再记操作前的画布状态。
+    redoStack.length = 0;
+    undoStack.push({ label: label || '', ...captureUndoState(), canvasId: getDisplayParentId(), selectedId: currentSelectedId, kind: 'canvas' });
     if (undoStack.length > 50) undoStack.shift();
 }
-function undo() {
-    // 若当前有"剪切待粘贴"：Ctrl+Z 先取消剪切（恢复颜色），**不消耗撤销栈**、更不会删词条
-    if (cutPendingIds.size) {
-        cancelCutPending();
-        showToast('已取消剪切', 1600);
-        return;
-    }
-    if (undoStack.length === 0) { showToast('没有可撤回的操作'); return; }
-    clipboardNodes = [];     // 清空剪贴板：撤销后不该还能粘贴（避免变成"复制"）
-    const snap = undoStack.pop();
+
+// 当前现有词条的 title/summary/content 是最新文字，画布撤回/重做时不能被旧快照覆盖。
+function mergeLatestTextIntoCanvasSnapshot(snap) {
+    const currentById = new Map(currentProject.nodes.map(n => [n.id, n]));
+    (snap.nodes || []).forEach(n => {
+        const cur = currentById.get(n.id);
+        if (!cur) return;   // 回滚新建/粘贴时被移除的词条，或在撤回删除时恢复的当时内容：沿用快照
+        ['title', 'summary', 'content'].forEach(f => {
+            if (cur[f] === undefined) delete n[f];
+            else n[f] = cur[f];
+        });
+        if (cur.lastModified === undefined) delete n.lastModified;
+        else n.lastModified = cur.lastModified;
+    });
+}
+
+// 把某个节点滚进画布可视区并让用户能立即看到它（画布撤回/重做、粘贴、新建共用）。
+function revealCanvasNode(nodeId) {
+    if (!nodeId) return;
+    requestAnimationFrame(() => {
+        const el = document.querySelector(`.node[data-id="${nodeId}"]`);
+        if (!el || !el.isConnected) return;
+        try { el.scrollIntoView({ block: 'center', inline: 'center' }); } catch (e) {}
+    });
+}
+
+// 应用一份画布快照（撤销/重做共用）。文字字段已先合并，此处只动画布数据。
+function applyCanvasHistorySnapshot(snap) {
+    const idsBefore = new Set(currentProject.nodes.map(n => n.id));
+    mergeLatestTextIntoCanvasSnapshot(snap);
     currentProject.nodes = snap.nodes;
     currentProject.connections = snap.connections;
     currentProject.trash = snap.trash;
@@ -6989,21 +7711,122 @@ function undo() {
     restoreField('detailBgFit', 'detailBgFit');
     restoreField('detailBgLink', 'detailBgLink');
     restoreField('detailTextColor', 'detailTextColor');
-    // 若当前上下文被回滚掉，回到根
-    if (!currentProject.nodes.find(n => n.id === currentContextId)) {
-        currentContextId = rootNodeId;
-        currentSelectedId = rootNodeId;
-    }
+    // 回到操作发生的那一层；若那一层也被回滚掉才退回根。
+    const restoredIds = new Set(currentProject.nodes.map(n => n.id));
+    const targetCanvas = (snap.canvasId && restoredIds.has(snap.canvasId)) ? snap.canvasId
+        : (restoredIds.has(rootNodeId) ? rootNodeId : (currentProject.nodes[0] && currentProject.nodes[0].id));
+    currentContextId = targetCanvas;
+    // 回滚后多出来的节点（撤回删除，或重做新建/粘贴）选中最上层的一项；
+    // 否则回到快照记录的选中项（如移动操作前拖的词条），再退到当前仍有效的选中项。
+    const addedBack = currentProject.nodes.filter(n => !idsBefore.has(n.id));
+    const addedBackIds = new Set(addedBack.map(n => n.id));
+    const addedRoots = addedBack.filter(n => !addedBackIds.has(n.parentId));
+    let focusId = addedRoots.length ? addedRoots[0].id : null;
+    if (!focusId && snap.selectedId && restoredIds.has(snap.selectedId)) focusId = snap.selectedId;
+    if (!focusId && restoredIds.has(currentSelectedId)) focusId = currentSelectedId;
+    currentSelectedId = focusId || targetCanvas;
     selectedIds.clear();
     applyCanvasBg();      // 画布背景（含"跟随"）也要跟着还原，不然只恢复详情页
     applyDetailBg();
     renderAll();
-    showToast(snap.label ? ('已撤回：' + snap.label) : '已撤回上一步', 2200);
+    revealCanvasNode(currentSelectedId);
+}
+
+function undo() {
+    // 若当前有"剪切待粘贴"：Ctrl+Z 先取消剪切（恢复颜色），不消耗历史。
+    if (cutPendingIds.size) {
+        cancelCutPending();
+        showToast('已取消剪切', 1600);
+        return;
+    }
+    if (undoStack.length === 0) { showToast('没有可撤回的画布操作'); return; }
+    clipboardNodes = [];     // 画布撤回后清掉剪贴板，避免变成"还能再粘贴"
+    clipboardIsCut = false;
+    let skippedGone = false;
+    while (undoStack.length) {
+        const snap = undoStack.pop();
+        sanitizeCanvasSnapshotForDeleted(snap);
+        // 被彻底删除后，原先“删除词条”的历史快照已经和现状一样：不再执行，也不能复活。
+        if (canvasHistorySignature(snap) === canvasHistorySignature(captureUndoState())) {
+            if (permanentlyDeletedIds.size) skippedGone = true;
+            continue;
+        }
+        redoStack.push({ label: snap.label || '', ...captureUndoState(), canvasId: getDisplayParentId(), selectedId: currentSelectedId, kind: 'canvas' });
+        if (redoStack.length > 50) redoStack.shift();
+        applyCanvasHistorySnapshot(snap);
+        showToast(snap.label ? ('已撤回：' + snap.label) : '已撤回上一步', 2200);
+        return;
+    }
+    showToast(skippedGone ? '相关词条已彻底删除，无法撤回（没有可撤回的内容）' : '没有可撤回的画布操作', 2600);
+}
+
+function redoCanvas() {
+    if (redoStack.length === 0) { showToast('没有可重做的画布操作', 1600); return; }
+    clipboardNodes = [];
+    clipboardIsCut = false;
+    let skippedGone = false;
+    while (redoStack.length) {
+        const snap = redoStack.pop();
+        sanitizeCanvasSnapshotForDeleted(snap);
+        if (canvasHistorySignature(snap) === canvasHistorySignature(captureUndoState())) {
+            if (permanentlyDeletedIds.size) skippedGone = true;
+            continue;
+        }
+        undoStack.push({ label: snap.label || '', ...captureUndoState(), canvasId: getDisplayParentId(), selectedId: currentSelectedId, kind: 'canvas' });
+        if (undoStack.length > 50) undoStack.shift();
+        applyCanvasHistorySnapshot(snap);
+        showToast(snap.label ? ('已重做：' + snap.label) : '已重做画布操作', 2000);
+        return;
+    }
+    showToast(skippedGone ? '相关词条已彻底删除，无法重做' : '没有可重做的画布操作', 2200);
 }
 
 // ============================================================
 // 导入 TXT/MD、导出 Markdown
 // ============================================================
+
+// 摘要的可逆 Markdown 写法：显式标记 + 标准引用块（普通阅读器也能正常显示）。
+// 标记让解析器只认导出器写入的摘要，不会把正文里普通的 > 引用误当成摘要。
+const MD_SUMMARY_MARK = '<!-- nsm:summary -->';
+const MD_SUMMARY_LABEL = '> **摘要**';
+
+function encodeMarkdownSummary(summary) {
+    const text = String(summary || '').replace(/\r\n?/g, '\n');
+    if (!text.trim()) return '';
+    const quoted = text.split('\n').map(line => line ? '> ' + line : '>').join('\n');
+    return MD_SUMMARY_MARK + '\n' + MD_SUMMARY_LABEL + '\n>\n' + quoted + '\n\n';
+}
+
+// 仅识别紧跟标题的 --nsm:summary-- 标记；标记之后整段引用块都归摘要。
+// 人看的一行 `> **摘要**` 只是展示标签，可以改名、加字甚至去掉粗体，仍会被当作标签跳过；
+// 真正的数据边界由机器标记决定，不再依赖“摘要”两个字必须原样不动。
+function splitMarkdownSummary(raw) {
+    const text = String(raw || '').replace(/\r\n?/g, '\n');
+    const lines = text.split('\n');
+    let i = 0;
+    while (i < lines.length && !lines[i].trim()) i++;
+    if (lines[i] === undefined || lines[i].trim() !== MD_SUMMARY_MARK) return { summary: '', content: text.trim() };
+    let j = i + 1;
+    const quoted = [];
+    while (j < lines.length && /^>/.test(lines[j])) {
+        quoted.push(lines[j].replace(/^>\s?/, ''));   // 只剥掉导出器加的一层引用前缀
+        j++;
+    }
+    if (!quoted.length) return { summary: '', content: text.trim() };
+    let q = 0;
+    if (quoted.length) {
+        const first = quoted[0].trim();
+        const nextIsSeparator = quoted.length > 1 && quoted[1].trim() === '';
+        const looksLikeEditableLabel = /^\*\*.+\*\*$/.test(first) || first.indexOf('摘要') === 0;
+        if (nextIsSeparator || looksLikeEditableLabel) q = 1;
+    }
+    while (q < quoted.length && quoted[q].trim() === '') q++;
+    if (q >= quoted.length) return { summary: '', content: lines.slice(j).join('\n').trim() };
+    return {
+        summary: quoted.slice(q).join('\n').trim(),
+        content: lines.slice(j).join('\n').trim()
+    };
+}
 
 // 解析 Markdown 标题层级 → 词条树
 function parseMarkdown(content) {
@@ -7014,13 +7837,14 @@ function parseMarkdown(content) {
     let intro = [];
 
     function flushTo(node) {
-        const text = currentText.join('\n').trim();
-        if (text) {
-            if (node) {
-                node.content = (node.content ? node.content + '\n\n' : '') + text;
-            } else {
-                intro.push(text);
-            }
+        const raw = currentText.join('\n');
+        if (node) {
+            const part = splitMarkdownSummary(raw);
+            if (part.summary) node.summary = (node.summary ? node.summary + '\n\n' : '') + part.summary;
+            if (part.content) node.content = (node.content ? node.content + '\n\n' : '') + part.content;
+        } else {
+            const text = raw.trim();
+            if (text) intro.push(text);
         }
         currentText = [];
     }
@@ -7031,7 +7855,7 @@ function parseMarkdown(content) {
             flushTo(stack.length ? stack[stack.length - 1].node : null);
             const level = m[1].length;
             const title = m[2].trim();
-            const node = { title: title, content: '', children: [] };
+            const node = { title: title, summary: '', content: '', children: [] };
             while (stack.length > 0 && stack[stack.length - 1].level >= level) {
                 stack.pop();
             }
@@ -7058,7 +7882,7 @@ function createNodeTreeInCanvas(nodes, parentId) {
         const newNode = {
             id: genId(),
             title: node.title || '未命名',
-            summary: '',
+            summary: node.summary || '',
             content: node.content || '',
             parentId: parentId,
             x: pos.x,
@@ -7130,6 +7954,7 @@ function importFilesInEditor(files) {
             let roots = parsed.roots;
             if (roots.length && roots[0].title === baseTitle) {
                 const first = roots[0];
+                wrapper.summary = first.summary || '';
                 wrapper.content = (parsed.intro ? parsed.intro + '\n\n' : '') + (first.content || '');
                 roots = first.children.concat(roots.slice(1));
             }
@@ -7157,7 +7982,7 @@ function importFilesInEditor(files) {
 
 // 递归生成 Markdown 文本
 function buildMarkdownTree() {
-    return buildMarkdownFromData(currentProject, currentProjectName);
+    return buildMarkdownFromData(currentProject, currentProject.projectName || currentProjectName);
 }
 
 // 从任意项目数据生成 Markdown（支持导出其他小说）
@@ -7165,14 +7990,19 @@ function buildMarkdownFromData(data, projectName) {
     const nodes = data.nodes || [];
     const root = nodes.find(n => n.parentId === '__root__');
     let md = '# ' + (data.projectName || projectName || '未命名项目') + '\n\n';
+    const appendBody = (summary, content) => {
+        if (summary) md += encodeMarkdownSummary(summary);
+        if (content) md += content + '\n\n';
+    };
+    // 根词条的摘要/正文也是用户内容；导出时放在书名一级标题下，导入时可还原到根词条。
+    if (root) appendBody(root.summary, root.content);
     function nodeToMd(id, level) {
         const kids = nodes
             .filter(n => n.parentId === id && n.parentId !== '__root__')
             .sort((a, b) => (a.number || '').localeCompare(b.number || ''));
         kids.forEach(k => {
             md += '#'.repeat(level) + ' ' + (k.title || '未命名') + '\n\n';
-            if (k.summary) md += k.summary + '\n\n';
-            if (k.content) md += k.content + '\n\n';
+            appendBody(k.summary, k.content);
             nodeToMd(k.id, level + 1);
         });
     }
@@ -7183,8 +8013,9 @@ function buildMarkdownFromData(data, projectName) {
 // 导出当前项目为 Markdown 文件
 async function exportMarkdown() {
     try {
+        const exportName = currentProject.projectName || currentProjectName || '未命名项目';
         const md = buildMarkdownTree();
-        const result = await api.exportMarkdown(md, currentProjectName);
+        const result = await api.exportMarkdown(md, exportName);
         if (result && result.success) {
             showToast('已导出 Markdown');
         }
@@ -7277,7 +8108,7 @@ async function createProjectFromFile(f) {
         const newNode = {
             id: genId(),
             title: node.title || '未命名',
-            summary: '',
+            summary: node.summary || '',
             content: node.content || '',
             parentId: parent,
             x: pos.x, y: pos.y,
@@ -7293,6 +8124,7 @@ async function createProjectFromFile(f) {
         if (roots.length) {
             const first = roots[0];
             if (first.children.length > 0) {
+                root.summary = first.summary || '';
                 root.content = (parsed.intro ? parsed.intro + '\n\n' : '') + (first.content || '');
                 roots = first.children.concat(roots.slice(1));
                 // 保底：跳过书名后没有剩余词条，则保留书名本身（保证画布有内容）
@@ -7311,21 +8143,76 @@ async function createProjectFromFile(f) {
     return true;
 }
 
-// 书库页批量导出：把小说库所有小说导出为 Markdown 到所选文件夹
-async function exportAllBooks() {
+// 批量导出重名：NSM 自己的应用内确认弹窗（与软件圆角/深浅色/按钮风格一致），返回覆盖/跳过/取消。
+function showExportConflictModal(conflicts, total) {
+    return new Promise(resolve => {
+        const names = conflicts || [];
+        const shown = names.slice(0, 8).map(n => `<li>${escapeHtml(n)}</li>`).join('');
+        const more = names.length > 8 ? `<li style="color:var(--text-secondary); list-style:none;">…另有 ${names.length - 8} 个重名文件</li>` : '';
+        const html = `
+            <div class="modal-header">
+                <h2>📤 批量导出 · 有同名文件</h2>
+                <button type="button" class="close-btn">✕</button>
+            </div>
+            <div class="modal-body">
+                <p style="font-size:15px; line-height:1.8; margin-bottom:8px;">目标文件夹里已有 <strong>${names.length}</strong> 个待导出的同名文件（本次共选 ${total} 本）：</p>
+                <ul style="max-height:130px; overflow-y:auto; margin:8px 0 12px; padding:8px 14px 8px 28px; border:1px solid var(--border-color); border-radius:10px; background:var(--bg-primary); color:var(--text-primary); font-size:13px; line-height:1.9;">
+                    ${shown}${more}
+                </ul>
+                <p style="font-size:13px; color:var(--text-secondary); line-height:1.8;">
+                    <b>覆盖重名</b>：旧文件被新内容替换。<br>
+                    <b>跳过重名</b>：保留旧文件，其余不重名的照常导出。<br>
+                    <b>取消</b>：这次一个文件都不写。
+                </p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" id="exportConflictCancel" class="btn-cancel">取消</button>
+                <button type="button" id="exportConflictSkip" class="btn-cancel">跳过重名</button>
+                <button type="button" id="exportConflictOverwrite" class="btn-save">覆盖重名</button>
+            </div>
+        `;
+        openModal(html);
+        let done = false;
+        const observer = new MutationObserver(() => {
+            if (modalOverlay.classList.contains('hidden') && !done) {
+                done = true; observer.disconnect(); resolve('cancel');
+            }
+        });
+        observer.observe(modalOverlay, { attributes: true, attributeFilter: ['class'] });
+        const finish = (choice) => { if (done) return; done = true; observer.disconnect(); closeModal(); resolve(choice); };
+        document.getElementById('exportConflictCancel').addEventListener('click', () => finish('cancel'));
+        document.getElementById('exportConflictSkip').addEventListener('click', () => finish('skip'));
+        document.getElementById('exportConflictOverwrite').addEventListener('click', () => finish('overwrite'));
+        modalContent.querySelector('.close-btn').addEventListener('click', () => finish('cancel'));
+    });
+}
+
+// 书库页“导出选中”：只导出批量选择里勾中的那些书，与批量删除共用同一份选中集合。
+async function exportSelectedBooks() {
+    if (homeSelectedIds.size === 0) { showToast('请先点击卡片选择要导出的书籍'); return; }
     try {
         const files = [];
         for (const p of currentProjectsCache) {
+            if (!homeSelectedIds.has(p.filePath)) continue;
             const res = await api.loadProject(p.filePath);
             if (res.success) {
-                files.push({ fileName: p.name, content: buildMarkdownFromData(res.data, p.name) });
+                const exportName = res.data.projectName || p.name || '未命名项目';
+                files.push({ fileName: exportName, content: buildMarkdownFromData(res.data, exportName) });
             }
         }
         if (files.length === 0) { showToast('没有可导出的小说'); return; }
-        const result = await api.exportAllMarkdown(files);
-        if (result && result.success) {
-            showToast(`已导出 ${result.count} 本小说`);
+        let result = await api.exportAllMarkdown(files);
+        if (result && result.needsConflictChoice) {
+            const choice = await showExportConflictModal(result.conflicts || [], result.total || files.length);
+            if (choice === 'cancel') { showToast('已取消导出，没有写入任何文件', 2000); return; }
+            result = await api.exportAllMarkdown(files, { dir: result.dir, conflictPolicy: choice });
         }
+        if (result && result.success) {
+            const count = Number.isFinite(result.count) ? result.count : files.length;
+            const skipped = result.skipped || 0;
+            resetHomeBatchMode();
+            showToast(skipped > 0 ? `已导出 ${count} 本，跳过 ${skipped} 本重名小说` : `已导出选中的 ${count} 本小说`, skipped > 0 ? 2600 : 2200);
+        } else if (result && result.canceled) showToast('已取消导出，没有写入任何文件', 2000);
     } catch (e) {
         showToast('导出失败: ' + e.message);
     }
@@ -7768,23 +8655,24 @@ document.addEventListener('keydown', (e) => {
         }
         return;
     }
-    // Ctrl+Z 撤销
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-        const tag = (e.target.tagName || '').toLowerCase();
-        if (tag === 'input' || tag === 'textarea' || e.target.isContentEditable) {
-            // 例外：详情页里刚"拖动/复制文字"过 → 走应用的撤销栈
-            // （那种改动是程序做的，浏览器原生撤销栈不知道它，直接放行会表现为"按了没反应"）
-            const topLabel = undoStack.length ? undoStack[undoStack.length - 1].label : '';
-            if (detailEditHost(e.target) && (topLabel === '移动文字' || topLabel === '复制文字')) {
+    // Ctrl+Z 撤销 / Ctrl+Y（或 Ctrl+Shift+Z）重做：严格按实际键盘焦点分发。
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y')) {
+        const editable = (e.target.tagName || '').toLowerCase() === 'input'
+            || (e.target.tagName || '').toLowerCase() === 'textarea' || e.target.isContentEditable;
+        const isRedo = e.key.toLowerCase() === 'y' || e.shiftKey;
+        // 详情三个字段走每字段独立历史；编辑弹窗/查找/设置等输入框仍交给浏览器原生共享历史。
+        if (editable) {
+            if (detailEditHost(e.target)) {
                 e.preventDefault();
-                undo();
+                stepDetailFieldHistory(e.target, isRedo);
+                return;
             }
             return;
         }
         if (isAnyModalOpen()) return;  // 弹窗内不触发画布撤销
         if (!editorView || editorView.style.display === 'none') return;  // 书库页不撤销书籍里的操作
         e.preventDefault();
-        undo();
+        if (isRedo) redoCanvas(); else undo();
         return;
     }
     // Ctrl+F 打开详情页查找/替换（仅编辑器内；全局搜索框不加此快捷键）
@@ -8033,6 +8921,7 @@ canvas.addEventListener('contextmenu', (e) => {
             { label: '➕ 新建词条', action: () => btnAdd.click() },
             { label: '📥 粘贴', action: () => pasteClipboard() },
             { label: '↩ 撤销（Ctrl+Z）', action: () => undo() },
+            { label: '↪ 重做（Ctrl+Y）', action: () => redoCanvas() },
             { label: '🎨 画布背景', action: () => openCanvasBgPopup(e.clientX, e.clientY) },
             { label: '🖼️ 详情页背景', action: () => openDetailBgPanel() },
             { label: '📐 按编号排列', action: () => autoArrange() },
@@ -8069,6 +8958,28 @@ canvas.addEventListener('contextmenu', (e) => {
 // 用法：「📍 按位置排列」和「📍 排列选中」共用这一个排序
 // ============================================================
 const VISUAL_ROW_OVERLAP = 0.5;   // 同一行的判定阈值：重叠 ≥ 较小高度的这个比例
+
+// 排序前已 renderCanvas 的用真实尺寸；隐藏层级没有 DOM，沿用原来的标题估算。
+function measureFlowNode(node) {
+    const el = document.querySelector(`.node[data-id="${node.id}"]`);
+    if (el) return { w: el.offsetWidth || 160, h: el.offsetHeight || 100 };
+    return { w: Math.max(140, (getNodeTitle(node) || '').length * 15 + 40), h: 96 };
+}
+
+// 所有整页排序共用的流式落位：右边界 + GAP，放不下就换行到 START_X。
+function layoutFlowNodes(order) {
+    const GAP = 25, START_X = 24, START_Y = 24;
+    const maxW = canvas.clientWidth - 24;
+    let x = START_X, y = START_Y, rowH = 0;
+    order.forEach(node => {
+        const { w, h } = measureFlowNode(node);
+        if (x + w > maxW && x > START_X) { x = START_X; y += rowH + GAP; rowH = 0; }
+        node.x = x;
+        node.y = y;
+        x += w + GAP;
+        rowH = Math.max(rowH, h);
+    });
+}
 
 function sortByVisualPosition(nodes) {
     const items = nodes.map(n => {
@@ -8109,20 +9020,9 @@ function arrangeByPosition() {
     const kids = currentProject.nodes.filter(n => n.parentId === parentId && n.parentId !== '__root__');
     if (!kids.length) { showToast('本页没有词条'); return; }
     pushUndo();
-    const ordered = sortByVisualPosition(kids);   // 按「视觉上的行」判先后：同一行内先左后右
-    const GAP = 25, START_X = 24, START_Y = 24;
-    const maxW = canvas.clientWidth - 24;
-    let x = START_X, y = START_Y, rowH = 0;
-    ordered.forEach(k => {
-        const el = document.querySelector(`.node[data-id="${k.id}"]`);
-        const w = el ? el.offsetWidth : 160;
-        const h = el ? el.offsetHeight : 100;
-        if (x + w > maxW && x > START_X) { x = START_X; y += rowH + GAP; rowH = 0; }
-        k.x = x;
-        k.y = y;
-        x += w + GAP;
-        rowH = Math.max(rowH, h);
-    });
+    // 按当前位置先上后下、同排先左后右，再用实际宽高流式落位。
+    const order = sortByVisualPosition(kids);
+    layoutFlowNodes(order);
     renderAll();
     showToast(`已按位置排列 ${kids.length} 个词条`, 2000);
 }
@@ -8135,31 +9035,8 @@ function autoArrange(silent) {
     if (!silent) pushUndo('自动排列');  // 排列前保存快照（resize 自动排列不记撤销，避免堆积）
     renderCanvas();  // 渲染后测量词条实际尺寸
 
-    // 自动重排（窗口尺寸变化）与手动排列统一：全部词条按编号流式排列
-    // （不再让手动词条当"钉子"，避免它挡住别人导致周围词条被弹开）
     const order = kids.slice().sort(compareNodeNumbers);
-    const occupied = [];
-
-    // 按词条实际大小流式排列：上一个词条右边界 + 25px 缝隙外，超右边界换行；自动避开障碍物
-    const GAP = 25, START_X = 24, START_Y = 24;
-    const maxW = canvas.clientWidth - 24;
-    let x = START_X, y = START_Y, rowH = 0;
-    order.forEach(k => {
-        const el = document.querySelector(`.node[data-id="${k.id}"]`);
-        const w = el ? el.offsetWidth : 160;
-        const h = el ? el.offsetHeight : 100;
-        if (x + w > maxW && x > START_X) { x = START_X; y += rowH + GAP; rowH = 0; }
-        let px = x, py = y;
-        while (occupied.some(o => rectsOverlap({ x: px, y: py, w, h }, o)) && py < 20000) {
-            px += GAP;
-            if (px + w > maxW) { px = START_X; py += GAP; }
-        }
-        k.x = px;
-        k.y = py;
-        occupied.push({ x: px, y: py, w, h });
-        x = px + w + GAP;
-        rowH = Math.max(rowH, h);
-    });
+    layoutFlowNodes(order);
 
     if (!silent) {
         kids.forEach(k => { delete k.manuallyMoved; });  // 手动全排后清除手动标记
@@ -8180,26 +9057,15 @@ function autoArrange(silent) {
 // 递归排列整个项目的所有层级（窗口缩放时调用，一次性整理全部词条与子词条）
 function autoArrangeAll(silent) {
     if (!silent) pushUndo();
-    const GAP = 25, START_X = 24, START_Y = 24;
-    const maxW = canvas.clientWidth - 24;
     const arrangeLevel = (parentId) => {
         // 该画布被锁定（📌）→ 内部布局保持原样，不参与自动排列
         const parentNode = currentProject.nodes.find(n => n.id === parentId);
         if (parentNode && parentNode.layoutLocked) return;
         const kids = currentProject.nodes.filter(n => n.parentId === parentId && n.parentId !== '__root__');
         if (!kids.length) return;
-        kids.sort(compareNodeNumbers);
-        let x = START_X, y = START_Y, rowH = 0;
-        kids.forEach(k => {
-            // 子画布词条可能未渲染，用标题长度估算宽度；已渲染的用实际尺寸
-            const el = document.querySelector(`.node[data-id="${k.id}"]`);
-            const w = el ? el.offsetWidth : Math.max(140, ((getNodeTitle(k) || '').length) * 15 + 40);
-            const h = el ? el.offsetHeight : 96;
-            if (x + w > maxW && x > START_X) { x = START_X; y += rowH + GAP; rowH = 0; }
-            k.x = x;
-            k.y = y;
-            x += w + GAP;
-            rowH = Math.max(rowH, h);
+        const order = kids.slice().sort(compareNodeNumbers);
+        layoutFlowNodes(order);   // 隐藏层级 measureFlowNode 会用标题估算，进入时再按真实尺寸修正
+        order.forEach(k => {
             arrangeLevel(k.id);  // 递归排列子层级
         });
     };
@@ -8421,7 +9287,15 @@ if (api && api.onBeforeQuit) {
 
 // 书库页导入/导出按钮
 document.getElementById('btnHomeImport').addEventListener('click', importProjectFromFiles);
-document.getElementById('btnHomeExport').addEventListener('click', exportAllBooks);
+document.getElementById('homeBatchExport').addEventListener('click', exportSelectedBooks);
+document.getElementById('btnHomeExport').addEventListener('click', () => {
+    // 不再“点导出就把全部书丢进文件夹”：先进入与批量删除共用的选择模式，再导出勾中的书。
+    if (!isHomeBatchMode) {
+        btnHomeBatchMode.click();
+        return;
+    }
+    exportSelectedBooks();
+});
 
 // 拖拽导入 TXT/MD（书库页=新小说，编辑器=当前画布词条树）
 // ── 顺带支持"详情页里拖动选中的文字改位置"（自己做，不依赖浏览器原生行为）──
@@ -8588,14 +9462,17 @@ function finishDetailInsert(host, firstNode, lastNode) {
 function insertDetailTextAt(targetRange, text, host) {
     if (!targetRange || !host || !host.contains(targetRange.startContainer)) return false;
     if (!String(text || '')) return false;
-    pushUndo('插入文字');
+    beginDetailHistoryEdit(host, { isComposing: false, inputType: 'insertFromDrop' });
+    suppressDetailHistoryBeforeInput = true;
     const at = document.createRange();
     at.setStart(targetRange.startContainer, targetRange.startOffset);
     at.collapse(true);
     const frag = fragFromPlainText(text);
     const firstNode = frag.firstChild, lastNode = frag.lastChild;
-    at.insertNode(frag);
-    finishDetailInsert(host, firstNode, lastNode);
+    try {
+        at.insertNode(frag);
+        finishDetailInsert(host, firstNode, lastNode);
+    } finally { suppressDetailHistoryBeforeInput = false; }
     return true;
 }
 // 把 srcRange 那段文字"移动"到 targetRange 这个位置（仅同一个可编辑区内）
@@ -8614,7 +9491,10 @@ function moveDetailTextTo(srcRange, targetRange, host, copy) {
     // 落点落在源内部 → 移动时不动（否则等于原地复制一份）；复制时允许
     if (!copy && srcRange.compareBoundaryPoints(Range.START_TO_START, at) <= 0 &&
         srcRange.compareBoundaryPoints(Range.END_TO_END, at) >= 0) return false;
-    pushUndo(copy ? '复制文字' : '移动文字');   // 拖动前记快照（程序做的改动不进浏览器撤销栈，Ctrl+Z 得能撤）
+    // 程序化移动/复制不会稳定发 beforeinput：在 DOM 变动前主动记录受影响的字段。
+    beginDetailHistoryEdit(targetHost, { isComposing: false, inputType: copy ? 'insertFromDrop' : 'insertFromDrop' });
+    if (!copy && srcHost && srcHost !== targetHost) beginDetailHistoryEdit(srcHost, { isComposing: false, inputType: 'deleteByDrag' });
+    suppressDetailHistoryBeforeInput = true;
     // 1) 先用临时标记把"落点"钉住：先删源会让落点偏移失效，而标记会自动跟着走
     const mark = document.createElement('span');
     mark.setAttribute('data-move-mark', '1');
@@ -8631,8 +9511,10 @@ function moveDetailTextTo(srcRange, targetRange, host, copy) {
     // 4) 去掉标记 → 收尾（选中刚插入的这段 + 焦点；Range 在 normalize 之前算好）
     if (mark.parentNode) mark.parentNode.removeChild(mark);
     finishDetailInsert(host, firstNode, lastNode);
-    // 保存链路：跨块移动时源和目标各刷一次（各自的 oninput 会写自己的字段：正文/标题/摘要）
-    [srcHost, targetHost].forEach(h => { if (h) { try { h.dispatchEvent(new Event('input')); } catch (e) {} } });
+    try {
+        // 保存链路：跨块移动时源和目标各刷一次（各自的 oninput 会写自己的字段：正文/标题/摘要）
+        [srcHost, targetHost].forEach(h => { if (h) { try { h.dispatchEvent(new Event('input')); } catch (e) {} } });
+    } finally { suppressDetailHistoryBeforeInput = false; }
     return true;
 }
 
@@ -8987,4 +9869,3 @@ function hideSplash() {
 // （慢的时候开屏才浮出来；快的时候一路看不见它）
 showSplash('正在启动…');
 loadProjects().then(() => restoreRestartSession()).finally(() => hideSplash());
-

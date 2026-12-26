@@ -26,7 +26,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     importTextFile: () => ipcRenderer.invoke('import-text-file'),
     readTextFile: (filePath) => ipcRenderer.invoke('read-text-file', filePath),
     exportMarkdown: (content, defaultName) => ipcRenderer.invoke('export-markdown', content, defaultName),
-    exportAllMarkdown: (files) => ipcRenderer.invoke('export-all-markdown', files),
+    exportAllMarkdown: (files, options) => ipcRenderer.invoke('export-all-markdown', files, options),
 
     // 全局书籍回收站
     trashBook: (item) => ipcRenderer.invoke('trash-book', item),

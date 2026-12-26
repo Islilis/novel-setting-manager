@@ -43,21 +43,22 @@
             <div class="brand">
                 <span>📚 书库</span>
                 <button id="btnHomeImport" title="导入 TXT/MD 为小说" style="background:none; border:none; cursor:pointer; font-size:15px; color:var(--text-secondary); padding:0 6px; transition:var(--transition);">📥 导入</button>
-                <button id="btnHomeExport" title="批量导出全部为 Markdown" style="background:none; border:none; cursor:pointer; font-size:15px; color:var(--text-secondary); padding:0 6px; transition:var(--transition);">📤 导出</button>
+                <button id="btnHomeExport" title="选择书籍导出 Markdown" style="background:none; border:none; cursor:pointer; font-size:15px; color:var(--text-secondary); padding:0 6px; transition:var(--transition);">📤 导出</button>
             </div>
             <div class="actions" id="homeActions">
                 <span class="stats" id="homeStats">0 本小说</span>
                 <button id="btnNewProject" class="primary">➕ 新建小说</button>
                 <button id="btnRefreshProjects">🔄 刷新</button>
                 <button id="btnOpenWorkspace">📁 打开库文件夹</button>
-                <!-- 书库页：批量删除 -->
-                <button id="btnHomeBatchMode" style="padding:6px 14px; border:none; border-radius:30px; font-size:13px; font-weight:500; cursor:pointer; background:#fee; color:#e74c3c;">🗑️ 批量删除</button>
+                <!-- 书库页：统一批量选择（导出选中 / 删除选中共用） -->
+                <button id="btnHomeBatchMode" title="批量选择书籍，再导出或删除选中项">☑️ 批量选择</button>
                 <div id="homeBatchDropdown" style="display:none; position:absolute; top:100%; right:0; background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:12px; box-shadow:var(--shadow); padding:12px 16px; min-width:180px; z-index:200; margin-top:4px;">
                     <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:14px; color:var(--text-primary); margin-bottom:8px;">
                         <input type="checkbox" id="homeBatchSelectAll" style="width:16px; height:16px; accent-color:var(--primary);" /> 全选
                     </label>
                     <div style="display:flex; gap:8px;">
-                        <button id="homeBatchConfirmDelete" style="background:#fee; color:#e74c3c; border:none; border-radius:30px; padding:4px 16px; font-size:13px; cursor:pointer;">🗑️ 确认删除</button>
+                        <button id="homeBatchExport" style="background:var(--primary-light); color:var(--primary); border:none; border-radius:30px; padding:4px 12px; font-size:13px; cursor:pointer;">📤 导出选中</button>
+                        <button id="homeBatchConfirmDelete" style="background:#fee; color:#e74c3c; border:none; border-radius:30px; padding:4px 12px; font-size:13px; cursor:pointer;">🗑️ 删除选中</button>
                         <button id="homeBatchCancel" style="background:none; border:none; color:var(--text-secondary); font-size:13px; cursor:pointer;">✕ 取消</button>
                     </div>
                 </div>
@@ -260,7 +261,7 @@
                     <li><code>Ctrl+N</code> — 新建词条</li>
                     <li><code>Ctrl+C / Ctrl+V</code> — 复制 / 粘贴词条（支持多选，<b>多选复制按编号顺序放进剪贴板</b>，粘贴也按这个顺序依次落位；只在画布区域内生效，在工具栏/详情页里是普通的复制文字）</li>
                     <li><code>Ctrl+X</code> — 剪切词条，相当于「移动」：到目标画布 <code>Ctrl+V</code> 即可；不想移动了按 <code>Ctrl+Z</code> 撤回</li>
-                    <li><code>Ctrl+Z</code> — 撤销（删除、移动、换色、连接等）</li>
+                    <li><code>Ctrl+Z</code> — 撤销当前区域；<code>Ctrl+Y</code> / <code>Ctrl+Shift+Z</code> — 重做。画布撤画布，详情标题/摘要/正文各自独立；按住可连续撤</li>
                     <li><code>Enter</code> — 确认创建 / 跳转</li>
                     <li><code>Ctrl+Enter</code> — 摘要/正文中换行</li>
                     <li><code>Delete</code> — 删除选中的词条</li>
@@ -313,11 +314,11 @@
                         · 拖到"选中文字自己内部"不算有效落点（此时不显示竖线）；<br>
                         · 从别的软件（记事本 / 浏览器 / 别的窗口）<b>把文字或链接拖进正文</b>，会按<b>纯文本</b>插到落点（链接只会变成一段文字，<b>不会跳转</b>）；<br>
                         · 拖 <code>TXT</code> / <code>MD</code> <b>文件</b>进窗口仍然是「导入成词条树」，不受影响</li>
-                    <li><strong>↩ 撤销</strong> — <code>Ctrl+Z</code> 或右键菜单；<b>换色 / 清除背景（词条·画布·详情页）/ 重置样式 / 初始化</b>都能撤回；<b>退出书籍会清空撤销记录</b>（避免在别的书里误撤回上一本的修改）</li>
+                    <li><strong>↩ 撤销</strong> — <code>Ctrl+Z</code> / <code>Ctrl+Y</code>（重做）或右键菜单。<b>画布</b>的删除、移动、换色、连接等只撤画布；<b>详情</b>的标题 / 摘要 / 正文各有独立的文字历史，在哪个字段就只撤那个字段，按打字顺序逐步回退。<b>按住可连续撤</b>。默认“页面切换时保留撤回历史”关：进详情清画布历史、离开详情清文字历史（数据不动）；开启后本次运行分别保留（设置里有单独恢复默认）。编辑词条弹窗仍是浏览器原生输入历史。<b>初始化本书不进 Ctrl+Z</b>（用独立“恢复上次重置”）；<b>彻底删除的词条不会被撤回复活</b>；退出书籍会清空全部撤销记录。</li>
                     <li><strong>⇔ 详情页宽度</strong> — 详情页底部左侧的 ⇔ 可拖动调整宽度（向左拖变宽），旁边 ↺ 一键复位；宽度会被记住（也能在 ⚙️ 设置 →「🖥️ 全局设置」里选 300 / 400 / 480 / 560 的预设）</li>
                     <li><strong>跟随画布背景</strong> — 详情页背景面板最上面的开关：勾上后详情页不再单独设背景，而是<b>用画布那张背景图</b>，并且这张图会<b>一直铺到详情页那边</b>（画布 + 详情页连成一张，"延伸过去一部分"的观感；此时下面的颜色 / 图片 / 显示方式会灰掉，统一去画布背景里改）。不勾 = 详情页自己一套背景（和以前一样）</li>
-                    <li><strong>卡片底色透明</strong> — 词条右键「换颜色」→「背景图」页里的小开关（仅对词条背景生效）：<b>默认卡片底色是白的</b>，背景图如果有<b>透明区域</b>（PNG）或没铺满（"完整显示"），就会露出一圈白边；勾上后底色透明，直接透出画布背景。<b>选了图片背景会自动打开，换成纯色背景会自动关掉</b>；没选图也能手动开（卡片会变成"只见文字和边框的透明块"）</li>
-                    <li><strong>🎨 自定义颜色 / 取色器</strong> — 颜色块下面的取色器是<b>系统取色器</b>：打开它以后，<b>在窗口顶部那一排点 RGB / HEX / HSL 就能切换输入方式</b>（想把颜色写成 <code>#4a90d9</code> 这种就切到 HEX；右边那串 <code>#xxxxxx</code> 就是当前值 —— <b>它本身是个输入框</b>：可以直接选中 / 复制 / 粘贴 / 剪切，改完按<b>回车生效</b>（系统取色器那个小窗口里的输入框不吃剪贴板，所以想粘贴颜色值请用这一串））。另外 ⚙️「🖥️ 全局设置 → 词条默认文字颜色」里还有一排常用色块（最左边是内置默认色、最右边是自定义选色），<b>它旁边的颜色值输入框同样能复制 / 粘贴</b></li>
+                    <li><strong>卡片底色透明</strong> — 词条右键「换颜色」→「背景图」页里的小开关（仅对词条背景生效）：<b>卡片默认非透明</b>；新词条底色用随机柔和色，或在全局设置里指定“词条默认背景色”。背景图如果有<b>透明区域</b>（PNG）或没铺满（"完整显示"），就会露出一圈卡片底色；勾上后底色透明，直接透出画布背景。<b>选了图片背景会自动打开，换成纯色背景会自动关掉</b>；没选图也能手动开（卡片会变成"只见文字和边框的透明块"）</li>
+                    <li><strong>🎨 自定义颜色 / 取色器</strong> — 颜色块下面的取色器是<b>系统取色器</b>：打开它以后，<b>在窗口顶部那一排点 RGB / HEX / HSL 就能切换输入方式</b>（想把颜色写成 <code>#4a90d9</code> 这种就切到 HEX；右边那串 <code>#xxxxxx</code> 就是当前值 —— <b>它本身是个输入框</b>：可以直接选中 / 复制 / 粘贴 / 剪切，改完按<b>回车生效</b>（系统取色器那个小窗口里的输入框不吃剪贴板，所以想粘贴颜色值请用这一串））。另外 ⚙️「🖥️ 全局设置」的「词条默认文字颜色」和「词条默认背景色」各有一排常用色块（含黑色）和一个取色器，<b>旁边的颜色值输入框同样能复制 / 粘贴</b></li>
                     <li><strong>背景图缓存</strong> — 所有背景图都存在「小说库 / 背景图片缓存」，<b>整个书库共用</b>；在「背景图」页能看到占用（<code>缓存 N 张 · X MB</code>）并一键「🧹 清理缓存」，只会删掉<b>任何书都没用到</b>的图片</li>
                 </ul>
                 </details>
@@ -342,7 +343,7 @@
                 <ul style="padding-left:20px; margin-bottom:16px;">
                     <li><strong>🖥️ 全局设置（⚙️ 面板最上面、默认收起的一块，对所有书生效）</strong> — 这一块里的项都是"改一次、每本书都跟着变"；具体哪几项、每一项的「恢复默认」和底部的「↩ 恢复全部默认设置」怎么用，下面「🖥️ 全局设置与初始化」一节列了<b>一张对照表</b>，这里不重复。只单独提醒：<b>自动保存间隔</b>有 0.3 / 1.5 / 3 / 8 秒四档；想改成手动保存，把「自动保存」右边的小开关关掉（关掉后按 <code>Ctrl+S</code> 或点工具栏 💾 保存；退出项目 / 关闭软件时，如有未保存的改动，会弹窗询问是否保存）</li>
                     <li><strong>💾 立即备份当前书</strong> — 复制一份到「小说库 / 备份」，文件名带时间戳</li>
-                    <li><strong>词条默认显示方式（在「🖥️ 全局设置」里）</strong> — <b>词条背景图默认显示方式</b>、<b>词条粘贴位置</b>、<b>词条默认文字颜色</b>。改完会记住：新建词条、以及<b>没单独设过文字颜色</b>的词条都会用它；被「重置 / 初始化」带到时怎么处理，见下节的"例外"</li>
+                    <li><strong>词条默认显示方式（在「🖥️ 全局设置」里）</strong> — <b>词条背景图默认显示方式</b>、<b>词条默认背景色</b>、<b>词条粘贴位置</b>、<b>词条默认文字颜色</b>。<b>词条默认背景色</b>只影响设置之后新建的普通词条，已存在词条和复制/粘贴过来的词条保持原样；未设置时新词条仍用随机柔和配色，可设各颜色（预设含黑色），也可单独“恢复默认”。<b>词条默认文字颜色</b>会在新建时写进新词条；从未写过文字色的旧词条会跟随当前默认。被「重置 / 初始化」带到时怎么处理，见下节的"例外"</li>
                     <li><strong>🧹 清理未引用的背景图片</strong> — <b>扫整个书库</b>（所有书 + 书籍回收站）：只有"任何书都没用到"的图片才会被删；同时会列出<b>失效引用</b>（书里指向的图片已经不在了，那些位置显示不出背景，需要重新选图）</li>
                     <li><strong>📂 查看缓存文件夹</strong> — 背景图片都存在「小说库 / 背景图片缓存」里，<b>整个书库共用这一个目录</b>（随书一起走，换电脑直接拷「小说库」就行）</li>
                     <li><strong>✂️ 裁剪 / 🧹 清理缓存</strong> — 词条颜色浮窗和详情页面板的「背景图」页里也各有一份：裁剪当前这张背景图、看缓存占用并一键清理（打开文件夹统一放在这里）</li>
@@ -362,7 +363,7 @@
                         ⚙️ 设置面板最上面那块「<b>🖥️ 全局设置 · 对所有书生效</b>」是<b>收起来的</b>：点一下标题展开。里面每一项都是<b>改一次、每本书都跟着变</b>，和"这本书的内容"分开。标题下面那行小字会一直显示当前值，<b>收起也能一眼看到现在是哪样</b>。
                     </p>
                     <ul style="padding-left:20px; line-height:1.9; font-size:13px;">
-                        <li><b>全局（所有书共用）</b>：自动保存（开关 + 间隔）、主题（深 / 浅色）、词条背景图默认显示方式、词条粘贴位置、词条默认文字颜色、详情页宽度、🔒 锁定裁剪框 —— <b>共 7 项</b>，和设置面板里那一块一一对应</li>
+                        <li><b>全局（所有书共用）</b>：自动保存（开关 + 间隔）、主题（深 / 浅色）、词条默认背景色、词条背景图默认显示方式、词条粘贴位置、词条默认文字颜色、详情页宽度、🔒 锁定裁剪框 —— <b>共 8 项</b>，和设置面板里那一块一一对应</li>
                         <li><b>每本书自己的</b>：词条内容 / 颜色 / 文字颜色 / 背景图 / 别名、画布背景、详情页背景与文字颜色、连接线、回收站、单页与内部布局锁定（📌）、书的 🔒 交互锁</li>
                     </ul>
                     <p style="font-size:13px; color:var(--text-secondary); line-height:1.8; margin-bottom:8px;">
@@ -384,7 +385,7 @@
 
                 <!-- 作者署名 -->
                 <div style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border-color); font-size:13px; color:var(--text-secondary); line-height:1.8;">
-                    <p style="font-weight:600; color:var(--text-primary); margin-bottom:2px;"><img src="icon-small.png" alt="" onerror="this.style.display='none'; var t=this.nextElementSibling; if (t) t.style.display='inline';" style="width:18px; height:18px; vertical-align:-3px; border-radius:4px; margin-right:6px;" /><span style="display:none;">📚 </span>小说设定管理器 v1.2.0</p>
+                    <p style="font-weight:600; color:var(--text-primary); margin-bottom:2px;"><img src="icon-small.png" alt="" onerror="this.style.display='none'; var t=this.nextElementSibling; if (t) t.style.display='inline';" style="width:18px; height:18px; vertical-align:-3px; border-radius:4px; margin-right:6px;" /><span style="display:none;">📚 </span>小说设定管理器 v1.3.0</p>
                     <p>🧑‍💻 作者：ysqjl</p>
                     <p>🛠️ 技术支持：deepseek</p>
                     <p>✉️ 联系邮箱：ysqjl@outlook.com</p>
