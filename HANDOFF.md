@@ -5,10 +5,11 @@
 > 主要工作日志：`D:\ysqjl\NSM\更新日志\2026-12-19_2106_后续更新与修复.md`
 > **安装器专项总结：`D:\ysqjl\NSM\更新日志\安装器问题总结_2026-12-26.md`（先读这份）**
 > 旧 v1.2.0 交接已归档：`D:\ysqjl\NSM\历代版本\HANDOFF-v1.2.0.md`（原 git 版本亦在 `aa06190`）。
+> **GitHub 发布（2026-12-26 已核对）**：源码 `main` 已推送（`ae67dc0 release: v1.3.0`，随后 `6b6d568 Update CHANGELOG.md`）；Release `v1.3.0` 已发布：<https://github.com/Islilis/novel-setting-manager/releases/tag/v1.3.0>，附件 `novel-setting-manager.Setup.1.3.0.exe`，82,883,002字节，SHA-256 `7BC9D9E424A7A8682358180FBC7216BE8C28ABB439CFE9E61FC24F6A5F921027`（与本地完整包一致）。本文件上一条提交后只追加了“已发布状态 + README附件名”的小修订，见第7节。
 
 ## 0. 一句话现状
 
-**业务代码 v1.3.0 已完成，用户已验收 QA v12 的应用功能；安装器问题也已由 WorkBuddy（2026-12-26 20:27）在本机定位并构建成功。** 当前 `app\dist\小说设定管理器 Setup 1.3.0.exe` 是 **82,883,002 字节的完整成品**（SHA-256 `7BC9D9E424A7A8682358180FBC7216BE8C28ABB439CFE9E61FC24F6A5F921027`），WorkBuddy 已做隔离安装/卸载验收。Git 尚未提交/推送，1.3.0 的 GitHub Release 尚未上传。**本机必须先把安装包复制到 `app` 目录树外再双击运行/上传验证**（见第4节 ACL+TEMP 说明）；直接留在 `dist` 里双击仍会报 temp 错。
+**业务代码 v1.3.0 已完成并发布：** 用户已验收 QA v12 的应用功能；安装器由 WorkBuddy（2026-12-26 20:27）定位并构建成功，GitHub Release `v1.3.0` 已上传并经助手 API 核对（tag、完整附件、大小与 SHA-256 均正确）。`app\dist\小说设定管理器 Setup 1.3.0.exe` 是 82,883,002 字节完整成品；正式安装目录仍是手动恢复的1.3且缺少卸载器/注册（见第0/4/5节），**本机必须先把安装包复制到 `app` 目录树外再双击运行**；最终用户正常下载安装不受 app 目录 ACL 影响。
 
 ## 1. 当前版本、技术栈、路径
 
@@ -97,13 +98,13 @@
 - 新成品已由 WorkBuddy 在隔离目录做安装+卸载验收通过；正式书库/正式目录尚未用新安装器恢复。若要做，先备份书库、安装到正式目录，并核对5个书文件 SHA-256。
 - 恢复/升级 `installer.nsh` 的旧书库备份逻辑要保留；被回滚的 v1.2.0 bypass 已删。若真机覆盖升级从旧1.2.0仍失败，再考虑另案处理（当前正式目录已无旧卸载器注册）。
 
-## 7. Git / GitHub 上传前还要做
+## 7. Git / GitHub 发布状态（已完成）
 
-- 当前 `git status` 待提交：原6文件 + `README.md`、`CHANGELOG.md`、`package.json`、`package-lock.json`，加新改写的 `HANDOFF.md` 共 **11个**（`git status` 为准）。`dist/` 已忽略；`package*.bak` 被忽略；`app-test`在仓库外。
-- **不要提交**：`dist/`、`node_modules/`、`app-test/`、`小说库`里的非教程内容、`.tmp*`、构建日志、测试注册表备份等。
-- 本地 main 领先 origin 3 个旧文档提交，推送时一起上去。branch/tag：可先提交到 main，Release 打 `v1.3.0`。
-- 现在可上传 Release 的包括 **完整 82.8MB `dist\小说设定管理器 Setup 1.3.0.exe`** 和/或 portable zip；上传前复制到 app 树外验证。不要上传旧的383KB备份或 `nsis.7z` 中间包。GitHub Release 附件名若想避免中文可改为 ASCII（如 `NSM-Setup-1.3.0.exe`），README当前描述附件为英文名；改名不影响内部内容。
-- 用户确认上传 GitHub 后，还要把本文件与 Release 状态、最终校验和、handoff 后续事项更新到工作日志/README；这是上一轮约定。
+- 已提交并推送：`ae67dc0 release: v1.3.0`（12个文件：原10修改文件 + 新 HANDOFF + .gitignore中 `.tmpbuild/` 规则）；随后 `6b6d568 Update CHANGELOG.md`。本地 `main` 与 `origin/main` 在检查时均在 `6b6d568`（干净）。
+- **已发布 Release**：<https://github.com/Islilis/novel-setting-manager/releases/tag/v1.3.0>，tag `v1.3.0`、target main、非草稿/非预发布；附件 `novel-setting-manager.Setup.1.3.0.exe`，size 82,883,002，GitHub API digest sha256=`7bc9d9e424a7a8682358180fbc7216be8c28abb439cfe9e61fc24f6a5f921027`，与本地完整 Setup 包/WorkBuddy产物一致（助手2026-12-26核对）。附件下载 HTTP 200。
+- Release body 已包含修正后的“页面切换时保留撤回历史”新增说明与后续更新计划。
+- **README/HANDOFF 在本文件撰写后又有一个小 docs 修订未提交**：README 把下载附件名示例改成实际的 `novel-setting-manager.Setup.x.y.z.exe`；本 HANDOFF 补上“已发布状态 + 最终附件校验和”。`git status` 应只有 `HANDOFF.md`、`README.md` 两个修改，提交并 push 即可（建议说明 `docs: record v1.3.0 release`）。`dist/`、`package*.bak` 被忽略；`.tmpbuild/` 已加入 `.gitignore`，不入库。
+- **不要提交**：`dist/`、`node_modules/`、`app-test/`、`小说库`里的非教程内容、`.tmp*`、构建日志、测试注册表备份等。Release 不要上传旧383KB备份或 `.nsis.7z` 中间包。
 
 ## 8. 可能踩的坑（继承 v1.2 交接且本轮新增）
 
@@ -119,7 +120,7 @@
 
 ## 9. 下一步待办优先级
 
-1. **发布可用版本**：将完整 `dist\小说设定管理器 Setup 1.3.0.exe` 复制到 app 树外，用户/自己再跑一次安装验收，上传 GitHub Release；也可同时生成 portable zip。改 README 下载说明以匹配附件名（当前 README 仍写英文附件/便携未补）。
+1. **发布已完成**：GitHub源码+Release v1.3.0+完整安装包已上传并核对。仅剩把本次 README/HANDOFF 两个小 docs 修订 commit/push（见第7节）。可选：再复制到 app树外自行安装验收一次，或做 portable zip。
 2. 清理/恢复安装状态（用户确认后）：先备份正式目录书库，再用新成品干净安装（可保留5个书文件）；或者继续用当前手动恢复的1.3/便携版。勿删书库。正式目录当前无卸载器/注册，WorkBuddy新安装器已能生成这些。
-3. Git 提交/推送 11 个文件（含本 HANDOFF），打 v1.3.0；`dist`、app-test、备份不入库。上传后告知，按约定更新交接附件/最终校验和。
+3. git 两次提交已完成；本地现在只有 README/HANDOFF 的已发布状态修订待提交（第7节）。
 4. 以后版本：只读 Markdown 视图、字体大小、夜间自动黑底白字（可选）、帮助全面重构。可继续评估 electron-builder 26 的 NSIS 中文 cmd 参数问题是否需永久修（当前绕过为本机 staging 目录）。

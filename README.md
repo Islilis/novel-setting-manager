@@ -89,7 +89,7 @@
 
 ## 下载与安装
 
-到本仓库的 **[Releases](https://github.com/Islilis/novel-setting-manager/releases/latest)** 页面下载 `Setup x.y.z.exe`（GitHub 的附件名只能用英文字母 / 数字，所以文件名是英文的；装出来的软件名仍是「小说设定管理器」）：
+到本仓库的 **[Releases](https://github.com/Islilis/novel-setting-manager/releases/latest)** 页面下载 `novel-setting-manager.Setup.x.y.z.exe`（当前 v1.3.0 的附件名是 `novel-setting-manager.Setup.1.3.0.exe`；装出来的软件名仍是「小说设定管理器」）：
 
 1. 双击安装。安装向导里**可以改安装位置**（默认 `%LOCALAPPDATA%\Programs\小说设定管理器`）。
    - **支持覆盖安装**：检测到旧安装目录时会在原位置升级，并保留已有「小说库」数据；升级前仍建议先备份。
